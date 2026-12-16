@@ -350,8 +350,9 @@ async function route(req, res) {
     const b = await body(req, 10_000);
     if (p.endsWith('/test') && req.method === 'POST') {
       const sub = push.subs.find(s => s.endpoint === b.endpoint); if (!sub) throw new Oops(404, 'Notifications aren’t on in this browser.');
-      const [r] = await notify({ title: 'Notifications are on', body: 'You’ll hear here when someone sends in a new look.', url: '/admin', tag: 'test' }, sub.endpoint);
-      return json(res, 200, { ok: r.status >= 200 && r.status < 300, ...r });
+      const tag = 'test-' + Date.now();   // so the page can look for this one notification
+      const [r] = await notify({ title: 'Notifications are on', body: 'You’ll hear here when someone sends in a new look.', url: '/admin', tag }, sub.endpoint);
+      return json(res, 200, { ok: r.status >= 200 && r.status < 300, tag, ...r });
     }
     if (req.method === 'POST') {
       const sub = pushSub(b, req);

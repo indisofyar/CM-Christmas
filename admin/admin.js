@@ -114,13 +114,18 @@ $('testPush').onclick = async () => {
   const b = $('testPush'); $('err').textContent = ''; $('note').textContent = ''; b.disabled = true; b.textContent = 'Sending…';
   try {
     const sub = await pushState(); if (!sub) return;
-    window.__cmPushSeen = false;
+    await worker.update().catch(() => {});   // the newest notification script
     const r = await api('POST', '/api/admin/push/test', { endpoint: sub.endpoint });
     if (!r.ok) { $('err').textContent = `The push service (${r.host}) turned it down: ${r.status || 'no answer'} ${r.said}`.trim(); return; }
-    await new Promise(res => setTimeout(res, 2500));
-    $('note').textContent = window.__cmPushSeen
-      ? 'Sent, and this browser got it. If no notification appeared, your computer is hiding Chrome’s notifications: allow them for Google Chrome in its notification settings (on a Mac, System Settings › Notifications › Google Chrome) and check Do Not Disturb or Focus is off.'
-      : 'The push service took it, but it hasn’t reached this browser yet. Give it a minute; if nothing comes, turn notifications off and on again here.';
+    // the browser keeps a list of the notifications it has shown: look for this one there for up to 20 seconds
+    let shown = false;
+    for (let i = 0; i < 40 && !shown; i++) {
+      await new Promise(res => setTimeout(res, 500));
+      shown = (await worker.getNotifications({ tag: r.tag }).catch(() => [])).length > 0;
+    }
+    $('note').textContent = shown
+      ? 'Sent, and Chrome showed it. If you didn’t see it, your computer is hiding Chrome’s notifications: allow them for Google Chrome in its notification settings (on a Mac, System Settings › Notifications › Google Chrome, set to Banners or Alerts), and check Do Not Disturb or Focus is off.'
+      : `The push service (${r.host}) took it, but it didn’t reach this browser within 20 seconds. In Brave and some other Chrome-based browsers, Google’s push messaging is off by default. In Chrome, open chrome://gcm-internals, press Start Recording and send a test again: its Receive Message Log says whether it arrived.`;
   } catch (err) { $('err').textContent = err.message; }
   finally { b.disabled = false; b.textContent = 'Send a test'; }
 };
