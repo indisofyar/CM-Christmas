@@ -11,6 +11,11 @@
   idea on, around or out of the logo; don't shrink it, move it, or put it inside something that does.
   The background, materials, effects and interactions are all yours.
 
+  ON THE SITE, CLICKING THE LOGO MOVES ON: the looks flow into one another, so when yours is done, clicking the logo
+  takes visitors to the next look. Call nextLook() (below) at that moment. If your look changes over several clicks,
+  call it on the click after the last stage, instead of starting over: on the site it hands over to the next look,
+  and opened on its own it does nothing, so loop back to the start there if you like (nextLook() returns false).
+
   TO SHARE IT, the result has to be one HTML file that works on its own (Claude: please give it back as a single
   downloadable .html file):
     - put all the code, styles, images, sounds and fonts inside the file itself
@@ -84,13 +89,23 @@ function resize() {
 }
 addEventListener('resize', resize); resize();
 
-// it leans toward the cursor; click it for a little shake
+// tells the Critical Mischief site your look is done, so it moves on to the next one. Keep this as it is.
+// Returns false when the look is open on its own (not on the site), where there is no next look.
+function nextLook() {
+  if (window.parent === window) return false;
+  window.parent.postMessage('cm:next', '*');
+  return true;
+}
+
+// it leans toward the cursor; click it for a little shake, and on the site that moves on to the next look
 const pointer = new THREE.Vector2(), ray = new THREE.Raycaster();
 addEventListener('pointermove', e => pointer.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1));
 let shake = 0;
 renderer.domElement.addEventListener('click', e => {
   ray.setFromCamera(new THREE.Vector2(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1), camera);
-  if (ray.intersectObjects(inner.children).length) shake = 1;
+  if (!ray.intersectObjects(inner.children).length) return;
+  shake = 1;
+  setTimeout(nextLook, 350);   // a beat to see the shake first
 });
 
 // falling snow, like the rest of the Critical Mischief site (keep it, or restyle it to suit your look)

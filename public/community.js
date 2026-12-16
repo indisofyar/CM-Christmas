@@ -27,6 +27,11 @@ function hideFrame() {
   CM.covered = false; document.body.classList.remove('community');
   f.classList.remove('in'); setTimeout(() => f.remove(), 380);
 }
+// an uploaded look says it's done (the starter's nextLook()): fade it out and move on to the next look in the set
+addEventListener('message', e => {
+  if (!frame || e.source !== frame.contentWindow || e.data !== 'cm:next') return;
+  hideFrame(); CM.next();
+});
 CM.catalog.then(({ looks }) => {
   for (const v of looks) if (!v.builtin) CM.register({
     name: 'community-' + v.id, title: v.title, credit: 'By ' + v.author, thumb: v.thumb,

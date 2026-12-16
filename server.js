@@ -146,6 +146,13 @@ function isAdmin(req) {
   const m = /(?:^|;\s*)cm_admin=(\d+)\.([\w-]+)/.exec(req.headers.cookie || '');
   return !!(PASSWORD && m && +m[1] > Date.now() && same(sign(m[1]), m[2]));
 }
+// an uploaded page: checked, and its size returned
+function page(html) {
+  if (typeof html !== 'string' || !/<(!doctype html|html|body|script|canvas|svg)\b/i.test(html)) throw new Oops(400, 'That doesn’t look like an HTML page.');
+  const size = Buffer.byteLength(html);
+  if (size > MAX_HTML) throw new Oops(413, 'That file is too big.');
+  return size;
+}
 const tries = limiter(8, 15 * 60_000), uploads = limiter(10, 60 * 60_000);
 
 const pageOf = (res, id) => send(res, 200, fs.readFileSync(file(id, '.html')), { 'content-type': TYPES['.html'], 'content-security-policy': LOOK_CSP, 'cache-control': 'no-store' });
@@ -190,9 +197,7 @@ async function route(req, res) {
     if (waiting.length >= MAX_WAITING || waiting.reduce((s, l) => s + l.size, 0) > MAX_WAITING_BYTES) throw new Oops(503, 'There’s a queue of looks waiting for approval. Try again later.');
     const b = await body(req, MAX_BODY);
     const title = text(b.title, 40, 'a name for your look'), author = text(b.author, 60, 'your name');
-    if (typeof b.html !== 'string' || !/<(!doctype html|html|body|script|canvas|svg)\b/i.test(b.html)) throw new Oops(400, 'That doesn’t look like an HTML page.');
-    const size = Buffer.byteLength(b.html);
-    if (size > MAX_HTML) throw new Oops(413, 'That file is too big.');
+    const size = page(b.html);
     const t = /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(typeof b.thumb === 'string' ? b.thumb : ''), pic = t && Buffer.from(t[1], 'base64');
     const thumb = !!pic && pic.length < MAX_THUMB && pic[0] === 0xff && pic[1] === 0xd8 && pic[2] === 0xff;
     const id = crypto.randomBytes(9).toString('base64url');
@@ -218,6 +223,16 @@ async function route(req, res) {
     const ordered = [...live].sort((a, b) => (rank.get(a.id) ?? Infinity) - (rank.get(b.id) ?? Infinity) || byOrder(a, b));
     const pos = new Map(ordered.map((l, i) => [l.id, i]));
     save(looks.map(l => pos.has(l.id) ? { ...l, pos: pos.get(l.id) } : l));
+    return json(res, 200, { ok: true });
+  }
+  if (req.method === 'PUT' && (m = /^\/api\/admin\/looks\/([\w-]{12})\/file$/.exec(p))) {   // a new version of an uploaded look: same place, name and status
+    if (!isAdmin(req)) throw new Oops(401, 'Sign in first.');
+    const l = find(m[1]);
+    if (!l) throw new Oops(404, 'That look isn’t here any more.');
+    if (l.builtin) throw new Oops(400, 'Looks built into the site are part of its code, so their file can’t be replaced here.');
+    const { html } = await body(req, MAX_BODY), size = page(html);
+    fs.writeFileSync(file(l.id, '.html') + '.tmp', html); fs.renameSync(file(l.id, '.html') + '.tmp', file(l.id, '.html'));
+    save(looks.map(x => x.id === l.id ? { ...x, size, hosts: otherHosts(html), replaced: new Date().toISOString() } : x));
     return json(res, 200, { ok: true });
   }
   if ((m = /^\/api\/admin\/looks\/([\w-]{12})$/.exec(p))) {

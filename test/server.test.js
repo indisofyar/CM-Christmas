@@ -85,6 +85,22 @@ test('built-in looks under an old default name get the new one', async () => {
   const { looks } = await (await call('GET', '/api/variants')).json(), t = k => looks.find(l => l.builtin === k).title;
   assert.equal(t('santa'), 'Big red suit'); assert.equal(t('ice'), 'Skates');
 });
+test('an uploaded look’s file can be replaced, keeping its place; a built-in look’s can’t', async () => {
+  await stop(); await start();
+  const set = (await call('POST', '/api/admin/login', { password: 'correct horse' })).headers.get('set-cookie'), c = { cookie: set.split(';')[0] };
+  assert.equal((await call('POST', '/api/variants', look)).status, 201);
+  const all = async () => (await (await call('GET', '/api/admin/looks', null, c)).json()).looks;
+  const up = (await all()).find(l => !l.builtin), glass = (await all()).find(l => l.builtin === 'black');
+  await call('PATCH', '/api/admin/looks/' + up.id, { status: 'live' }, c);
+  const html = '<!doctype html><script>parent.postMessage("cm:next", "*")</script>';
+  assert.equal((await call('PUT', '/api/admin/looks/' + up.id + '/file', { html })).status, 401);
+  assert.equal((await call('PUT', '/api/admin/looks/' + up.id + '/file', { html: 'nope' }, c)).status, 400);
+  assert.equal((await call('PUT', '/api/admin/looks/' + up.id + '/file', { html }, c)).status, 200);
+  assert.equal((await call('PUT', '/api/admin/looks/' + glass.id + '/file', { html }, c)).status, 400);
+  assert.equal(await (await call('GET', '/v/' + up.id)).text(), html);
+  const now = (await all()).find(l => l.id === up.id);
+  assert.equal(now.status, 'live'); assert.equal(now.pos, up.pos ?? now.pos); assert.deepEqual(now.hosts, []); assert.equal(now.title, 'Pudding');
+});
 test('the favicon is served', async () => {
   for (const [u, t] of [['/favicon.ico', 'image/x-icon'], ['/favicon.svg', 'image/svg+xml'], ['/apple-touch-icon.png', 'image/png']]) {
     const r = await call('GET', u); assert.equal(r.status, 200); assert.equal(r.headers.get('content-type'), t);
