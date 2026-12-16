@@ -4977,7 +4977,9 @@ applyLook(0);
 /* ---------------- screensaver: the site plays itself. A pretend cursor plays with each look (throws snowballs, plugs the
    lights in, unwraps the present…) then clicks the logo to move on, round and round. Real mouse and keys don't reach the
    scene while it runs; a click on the toggle (or Esc) hands it back. ---------------- */
-const SS = { on: false, run: 0, x: innerWidth * 0.62, y: innerHeight * 0.48, down: false, idle: 0 };
+const SS = { on: false, run: 0, x: innerWidth * 0.62, y: innerHeight * 0.48, down: false, idle: 0, kind: null };
+// an uploaded look playing itself moves the pretend cursor from inside its frame (see CriticalMischief.play)
+window.CriticalMischief.ssCursor = c => { if (!SS.on || !SS.kind) return; SS.x = +c.x || 0; SS.y = +c.y || 0; SS.down = !!c.down; SS.kind = ['arrow', 'pointer', 'grab', 'grabbing', 'none'].includes(c.k) ? c.k : 'arrow'; };
 const ssBtn = document.getElementById('ssBtn'), ssCur = document.getElementById('ssCursor'), ssRip = document.getElementById('ssRipple');
 const ssLabel = () => { ssBtn.textContent = SS.on ? 'Exit screensaver' : 'Screensaver'; ssBtn.setAttribute('aria-pressed', SS.on); };
 // fake pointers have no capture to take; don't let that stop a handler half way
@@ -5002,7 +5004,7 @@ function ssSet(on) {
     try { document.documentElement.requestFullscreen && document.documentElement.requestFullscreen().catch(() => {}); } catch (err) {}
     ssLoop(++SS.run);
   } else {
-    SS.run++;
+    SS.run++; SS.kind = null; window.CriticalMischief.ssStop?.();
     if (SS.down) ssFire('pointerup'), ssFire('mouseup'), SS.down = false;
     try { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); } catch (err) {}
   }
@@ -5148,7 +5150,18 @@ const SS_PLAY = {
     await ssMove(run, ...P0, 0.7); await ssWait(run, 0.2); await ssClick(run);
   },
   async default(run, f, P0) { // anything else (a team look): wander over it, then click
-    if (document.body.classList.contains('community')) await ssWait(run, 7);   // uploaded looks get time to play by themselves
+    if (document.body.classList.contains('community')) {
+      // an uploaded look with a routine of its own plays it, moving the pretend cursor, and moves on when it's done
+      const name = LOOKS[lookIdx].name, CMa = window.CriticalMischief;
+      SS.kind = 'arrow';
+      if (CMa.ssPlay && await CMa.ssPlay(SS.x, SS.y)) {
+        try { await ssUntil(run, () => LOOKS[lookIdx].name !== name || ssBusy(), 90); }
+        finally { SS.kind = null; CMa.ssStop(); SS.down = false; }
+        return;
+      }
+      SS.kind = null;
+      await ssWait(run, 7);   // otherwise it gets time to play by itself
+    }
     await ssPath(run, [f(0.15, 0.3), f(0.5, 0.75), f(0.85, 0.3)], 3.0);
     await ssMove(run, ...P0, 0.8); await ssWait(run, 0.2); await ssClick(run);
   },
@@ -5175,7 +5188,7 @@ async function ssLoop(run) {
   if (SS.on) {
     const cl = document.body.classList, none = cl.contains('throw') || cl.contains('pie') || cl.contains('dreidel-on') || cl.contains('gravy');
     const k = cl.contains('grabbing') || (SS.down && cl.contains('grab')) ? 'grabbing' : cl.contains('grab') ? 'grab' : cl.contains('hover') ? 'pointer' : 'arrow';
-    ssCur.dataset.k = none ? 'none' : k; ssCur.classList.toggle('down', SS.down);
+    ssCur.dataset.k = SS.kind || (none ? 'none' : k); ssCur.classList.toggle('down', SS.down);
     ssCur.style.transform = `translate(${SS.x}px, ${SS.y}px)`;
     if (performance.now() - SS.idle > 2500) document.body.classList.remove('ss-ui');
   }

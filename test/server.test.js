@@ -180,3 +180,10 @@ test('a shared link gets a picture and a description', async () => {
   const d = /<meta property="og:description" content="([^"]+)">/.exec(html)[1];
   assert.doesNotMatch(d, /christmas|festive|seasonal/i);
 });
+
+test('uploaded looks get the screensaver hook with the bridge', async () => {
+  const c = { cookie: (await call('POST', '/api/admin/login', { password: 'correct horse' })).headers.get('set-cookie').split(';')[0] };
+  const up = (await (await call('GET', '/api/admin/looks', null, c)).json()).looks.find(l => !l.builtin);
+  const html = await (await call('GET', '/admin/look/' + up.id, null, c)).text();
+  assert.match(html, /CriticalMischief\.play/); assert.match(html, /cm: 'ss'|d\.cm !== 'ss'/);
+});

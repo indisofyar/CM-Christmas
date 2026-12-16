@@ -19,6 +19,10 @@
     - every interaction should work with a mouse AND with a finger on a phone (press and drag, not just the keyboard)
     - when the fun is over, a click on the logo moves on to the next look: call CriticalMischief.next(), as the click
       handler below does. If your look has stages, move on only after the last one.
+    - optional, for the site's Screensaver: show off your look by itself, with the site's pretend cursor. Set
+      CriticalMischief.play = async cursor => { ... }. Inside, await cursor.moveTo(x, y, seconds), cursor.press(),
+      cursor.release(), cursor.click() and cursor.wait(seconds): they send real pointer events to your page at that
+      spot. cursor.look('none') hides the site's cursor if your look draws its own. End with CriticalMischief.next().
 
   TO SHARE IT, the result has to be one HTML file that works on its own (Claude: please give it back as a single
   downloadable .html file):

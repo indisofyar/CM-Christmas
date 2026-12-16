@@ -22,6 +22,7 @@ function showFrame(v) {
   f.id = 'lookFrame'; f.title = v.title;
   f.setAttribute('sandbox', 'allow-scripts');   // no same-origin: it can't touch this page, its cookies or the admin
   f.src = '/v/' + v.id;
+  f.ready = new Promise(r => f.addEventListener('load', r, { once: true }));
   f.addEventListener('load', () => { if (frame !== f) return; f.classList.add('in'); setTimeout(() => { if (frame === f) CM.covered = true; }, 400);
     if (!document.activeElement || document.activeElement === document.body) f.focus({ preventScroll: true });   // its own keys work straight away
   });
@@ -40,9 +41,23 @@ addEventListener('message', e => {
   const d = e.data;
   if (!frame || e.source !== frame.contentWindow || !d || d.cm !== 'look') return;
   if (d.ink === '#111' || d.ink === '#fff') document.body.style.setProperty('--ink', d.ink);
-  if (d.next && !document.body.classList.contains('ss')) CM.next();
+  if (d.play !== undefined && frame.answer) frame.answer(!!d.play);
+  if (d.cursor) { const r = frame.getBoundingClientRect(); CM.ssCursor?.({ ...d.cursor, x: r.left + d.cursor.x, y: r.top + d.cursor.y }); }
+  if (d.next && (!document.body.classList.contains('ss') || frame.playing)) CM.next();   // in the screensaver, only when it's playing itself
   if (d.key === 'ArrowLeft' || d.key === 'ArrowRight') dispatchEvent(new KeyboardEvent('keydown', { key: d.key }));
 });
+// the screensaver asks the look on screen to play itself: true if it does (it moves the pretend cursor, and moves on
+// when it's done), false if it has no routine of its own
+CM.ssPlay = async (x, y) => {
+  const f = frame; if (!f) return false;
+  if (!await Promise.race([f.ready.then(() => true), new Promise(r => setTimeout(r, 8000, false))]) || frame !== f) return false;
+  await new Promise(r => setTimeout(r, 300));   // its own code has started
+  const r = f.getBoundingClientRect();
+  const ok = await new Promise(res => { f.answer = res; f.contentWindow.postMessage({ cm: 'ss', play: true, x: x - r.left, y: y - r.top }, '*'); setTimeout(res, 1500, false); });
+  f.answer = null; f.playing = ok && frame === f;
+  return f.playing;
+};
+CM.ssStop = () => { if (frame) { frame.playing = false; frame.contentWindow?.postMessage({ cm: 'ss', stop: true }, '*'); } };
 CM.catalog.then(({ looks }) => {
   for (const v of looks) if (!v.builtin) CM.register({
     name: 'community-' + v.id, title: v.title, credit: 'By ' + v.author, thumb: v.thumb,

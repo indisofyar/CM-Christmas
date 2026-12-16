@@ -43,6 +43,10 @@ the list on its next start. `/?look=fir` opens the site on a given look.
   `server.js`). It tells the site whether the look is dark or light, so the menu, Screensaver, Make your own and the credit
   take the right colour, and passes on the arrow keys. It also gives the look `CriticalMischief.next()`: like clicking
   the logo in the built-in looks, it moves on. Looks that never call it get a Next look button.
+- In the Screensaver, a look can show itself off: if it sets `CriticalMischief.play = async cursor => { … }`, the
+  bridge runs it and the site's pretend cursor follows `cursor.moveTo`, `press`, `release` and `click`, which send real
+  pointer events inside the look (real input waits meanwhile). It ends by calling `CriticalMischief.next()`. Looks
+  without one get the site's own routine: a wait, a wander over the logo and a click.
 - The starter (`public/starter.html`) asks for no buttons or text of the look's own, and for a click on the logo to move on.
 - To fix an upload, open it at `/admin` and use Replace file. Its name, credit, picture and place stay the same.
 - Limits: 6 MB a file, 10 uploads an hour per visitor, 100 waiting for approval at once.

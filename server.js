@@ -196,6 +196,52 @@ function bridge() {
   addEventListener('keydown', e => {
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') setTimeout(() => { if (!e.defaultPrevented) tell({ key: e.key }); });
   });
+  // the screensaver: a look can play itself while the site's screensaver runs, by setting
+  // CriticalMischief.play = async cursor => { ... }. The cursor moves the site's pretend cursor and sends real pointer
+  // events here; the look calls CriticalMischief.next() when it's done. Looks without one get the site's own routine.
+  let playing = 0, acting = -1;
+  for (const type of ['pointermove', 'pointerdown', 'pointerup', 'mousemove', 'mousedown', 'mouseup', 'click', 'touchstart', 'touchmove', 'wheel'])
+    addEventListener(type, e => { if (acting === playing && e.isTrusted) { e.stopImmediatePropagation(); if (e.cancelable && type !== 'pointermove' && type !== 'mousemove') e.preventDefault(); } }, { capture: true, passive: false });   // real input waits
+  addEventListener('message', e => {
+    const d = e.data;
+    if (e.source !== parent || !d || d.cm !== 'ss') return;
+    playing++;   // a new play, or a stop, ends the one before
+    if (!d.play) return;
+    const play = window.CriticalMischief.play;
+    if (typeof play !== 'function') return tell({ play: false });
+    tell({ play: true });
+    const run = playing, at = { x: +d.x || innerWidth / 2, y: +d.y || innerHeight / 2, down: false, k: 'arrow' };
+    const live = () => { if (run !== playing) throw Object.assign(new Error('The screensaver stopped'), { stopped: true }); };
+    const frame = () => new Promise(r => requestAnimationFrame(r)).then(live);
+    const fire = type => {
+      const o = { clientX: at.x, clientY: at.y, bubbles: true, cancelable: true, composed: true, view: window, pointerId: 1, pointerType: 'mouse', isPrimary: true, button: 0, buttons: at.down ? 1 : 0, detail: 1 };
+      (document.elementFromPoint(at.x, at.y) || document.body).dispatchEvent(type.startsWith('pointer') ? new PointerEvent(type, o) : new MouseEvent(type, o));
+    };
+    const show = () => tell({ cursor: { x: at.x, y: at.y, down: at.down, k: at.k } });
+    const ease = u => u < 0.5 ? 4 * u * u * u : 1 - (-2 * u + 2) ** 3 / 2;
+    const cursor = {
+      get x() { return at.x; }, get y() { return at.y; }, get down() { return at.down; },
+      async wait(s) { const t0 = performance.now(); do await frame(); while (performance.now() - t0 < s * 1000); },
+      // glide to (x, y) in s seconds; pass more points ([[x, y], …]) to curve through them
+      async moveTo(x, y, s = 0.6) {
+        const pts = Array.isArray(x) ? x : [[x, y]], P = [[at.x, at.y], ...pts], n = P.length - 1, t0 = performance.now(), dur = (Array.isArray(x) ? y ?? 1 : s) * 1000;
+        for (;;) {
+          await frame();
+          const r = Math.min(1, (performance.now() - t0) / dur), u = ease(r) * n, k = Math.min(n - 1, Math.floor(u)), t = u - k;
+          at.x = P[k][0] + (P[k + 1][0] - P[k][0]) * t; at.y = P[k][1] + (P[k + 1][1] - P[k][1]) * t;
+          fire('pointermove'); fire('mousemove'); show();
+          if (r >= 1) return;
+        }
+      },
+      async press() { live(); at.down = true; fire('pointerdown'); fire('mousedown'); show(); await frame(); },
+      async release() { live(); at.down = false; fire('pointerup'); fire('mouseup'); show(); await frame(); },
+      async click() { await cursor.press(); await cursor.wait(0.08); at.down = false; fire('pointerup'); fire('mouseup'); fire('click'); show(); await frame(); },
+      // how the site draws it: 'arrow', 'pointer', 'grab', 'grabbing', or 'none' when the look draws its own
+      look(k) { at.k = k; show(); },
+    };
+    show(); acting = run;
+    Promise.resolve().then(() => play(cursor)).catch(err => { if (!err?.stopped) { console.error(err); tell({ next: true }); } });
+  });
 }
 const BRIDGE = `<script>(${bridge})();(${cameraShim})()</script>`;   // and the camera, passed in by the site (public/camera.js)
 const withBridge = html => {   // straight after <head>, so it runs before the look's own code
