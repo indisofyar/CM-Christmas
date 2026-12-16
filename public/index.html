@@ -1934,7 +1934,7 @@ function menuPlace(dt = 0) {
 // the DOM tiles stay underneath, unseen, for the keyboard and screen readers. Without WebGL2 the CSS version shows.
 // k: how much it bulges (more while moving: kDrag), mag: how much bigger the tile in the middle shows, zoom: how far it
 // pulls back while moving, shade: how dark it gets toward the corners
-const LENS = { k: 0.32, kDrag: 0.5, mag: 1.1, zoom: 0.25, shade: 0.6 };
+const LENS = { k: 0.32, kDrag: 0.25, mag: 1.1, zoom: 0.125, shade: 0.6 };
 const mgl = { gl: null, on: false, prog: null, u: {}, n: 0, t0: 0 };
 function lensKZ() { return [LENS.k + LENS.kDrag * menu.warp, (1 - LENS.zoom * menu.warp) * LENS.mag / (1 + LENS.k)]; }
 // a point on screen (px from its middle) to where it sits on the flat grid (px from the screen's middle)
@@ -2098,7 +2098,7 @@ function mglDraw(dt) {
   if (c.width !== cw || c.height !== ch) { c.width = cw; c.height = ch; }
   gl.viewport(0, 0, cw, ch); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
   const [K, Z] = lensKZ(), u = mgl.u, now = performance.now(), t = (now - mgl.t0) / 1000;
-  gl.uniform2f(u.uView, W, H); gl.uniform2f(u.uLens, K, Z); gl.uniform1f(u.uShade, LENS.shade * (1 + menu.warp * 0.5));
+  gl.uniform2f(u.uView, W, H); gl.uniform2f(u.uLens, K, Z); gl.uniform1f(u.uShade, LENS.shade * (1 + menu.warp * 0.25));
   const { th } = menuDims(), touch = matchMedia('(hover: none)').matches;
   const over = !menu.drag && menu.at ? menuHit(menu.at[0], menu.at[1]) : null;
   document.getElementById('looksMenu').classList.toggle('overtile', !!over);
