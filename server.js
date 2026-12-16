@@ -277,6 +277,10 @@ function isAdmin(req) {
   const m = /(?:^|;\s*)cm_admin=(\d+)\.([\w-]+)/.exec(req.headers.cookie || '');
   return !!(PASSWORD && m && +m[1] > Date.now() && same(sign(m[1]), m[2]));
 }
+// a link to a waiting look's picture for its notification: the notification can be opened after the admin's sign-in
+// has run out, so the link carries its own signature, for that picture only, for a week
+const PUSH_PIC_DAYS = 7;
+const pushPic = id => { const exp = Date.now() + PUSH_PIC_DAYS * 86400_000; return `/push/t/${id}.${exp}.${sign('push-pic:' + id + ':' + exp)}`; };
 const tries = limiter(8, 15 * 60_000), uploads = limiter(10, 60 * 60_000);
 
 const pageOf = (res, id) => send(res, 200, withBridge(fs.readFileSync(file(id, '.html'), 'utf8')), { 'content-type': TYPES['.html'], 'content-security-policy': LOOK_CSP, 'cache-control': 'no-store' });
@@ -306,6 +310,11 @@ async function route(req, res) {
       if (!isAdmin(req)) throw new Oops(401, 'Sign in first.');
       return json(res, 200, { looks: [...looks].reverse().map(l => ({ ...l, ...pics(l) })), ephemeral: EPHEMERAL });
     }
+    if ((m = /^\/push\/t\/([\w-]{12})\.(\d{13})\.([\w-]{43})$/.exec(p))) {
+      const l = find(m[1]);
+      if (!PASSWORD || +m[2] < Date.now() || !same(sign('push-pic:' + m[1] + ':' + m[2]), m[3]) || !l || l.builtin) throw new Oops(404, 'No picture');
+      return thumbOf(res, l);
+    }
     if (p === '/api/admin/push') {
       if (!isAdmin(req)) throw new Oops(401, 'Sign in first.');
       return json(res, 200, { key: VAPID_PUBLIC, count: push.subs.length });
@@ -333,7 +342,7 @@ async function route(req, res) {
     fs.writeFileSync(file(id, '.html'), b.html); if (thumb) fs.writeFileSync(file(id, '.jpg'), pic);
     save([...looks, { id, title, author, status: 'waiting', size, thumb, hosts: otherHosts(b.html), ends: endsItself(b.html), sent: new Date().toISOString(), decided: null }]);
     uploads.add(ip);
-    notify({ title: 'New look to approve', body: `${title}, by ${author}`, url: '/admin', tag: id }).catch(() => {});
+    notify({ title: 'New look to approve', body: `${title}, by ${author}`, url: '/admin', tag: id, ...(thumb ? { image: pushPic(id) } : {}) }).catch(() => {});
     return json(res, 201, { ok: true });
   }
   if (req.method === 'POST' && p === '/api/admin/login') {
@@ -351,7 +360,7 @@ async function route(req, res) {
     if (p.endsWith('/test') && req.method === 'POST') {
       const sub = push.subs.find(s => s.endpoint === b.endpoint); if (!sub) throw new Oops(404, 'Notifications aren’t on in this browser.');
       const tag = 'test-' + Date.now();   // so the page can look for this one notification
-      const [r] = await notify({ title: 'Notifications are on', body: 'You’ll hear here when someone sends in a new look.', url: '/admin', tag }, sub.endpoint);
+      const [r] = await notify({ title: 'Notifications are on', body: 'You’ll hear here when someone sends in a new look.', url: '/admin', tag, image: '/thumbs/black.webp' }, sub.endpoint);
       return json(res, 200, { ok: r.status >= 200 && r.status < 300, tag, ...r });
     }
     if (req.method === 'POST') {

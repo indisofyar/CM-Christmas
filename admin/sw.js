@@ -5,7 +5,8 @@ self.addEventListener('push', e => {
   let m = {}; try { m = e.data ? e.data.json() : {}; } catch {}
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(cs => cs.forEach(c => c.postMessage({ cm: 'pushed' }))));
   e.waitUntil(self.registration.showNotification(m.title || 'Critical Mischief', {
-    body: m.body || '', tag: m.tag, icon: '/apple-touch-icon.png', badge: '/favicon.ico', data: { url: m.url || '/admin' },
+    // the look's picture: the small one beside the words (all a Mac shows), and the large one below them elsewhere
+    body: m.body || '', tag: m.tag, icon: m.image || '/apple-touch-icon.png', ...(m.image ? { image: m.image } : {}), badge: '/favicon.ico', data: { url: m.url || '/admin' },
   }));
 });
 self.addEventListener('notificationclick', e => {

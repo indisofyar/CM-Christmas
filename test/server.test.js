@@ -135,7 +135,8 @@ test('a new upload sends an encrypted, signed notification to each browser that 
   const { key, count } = await (await call('GET', '/api/admin/push', null, c)).json();
   assert.equal(count, 2);
 
-  assert.equal((await call('POST', '/api/variants', { ...look, title: 'Mince pie', author: 'Robin' })).status, 201);
+  const jpeg = 'data:image/jpeg;base64,' + Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]).toString('base64');
+  assert.equal((await call('POST', '/api/variants', { ...look, title: 'Mince pie', author: 'Robin', thumb: jpeg })).status, 201);
   for (let i = 0; i < 50 && got.length < 2; i++) await new Promise(r => setTimeout(r, 50));
   const m = got.find(g => g.path === '/me');
   assert.equal(m.h['content-encoding'], 'aes128gcm'); assert.equal(m.h.ttl, '86400');
@@ -155,7 +156,13 @@ test('a new upload sends an encrypted, signed notification to each browser that 
   d.setAuthTag(ct.subarray(-16));
   const plain = Buffer.concat([d.update(ct.subarray(0, -16)), d.final()]);
   assert.equal(plain.at(-1), 2);
-  assert.deepEqual(JSON.parse(plain.subarray(0, -1)).body, 'Mince pie, by Robin');
+  const msg = JSON.parse(plain.subarray(0, -1));
+  assert.equal(msg.body, 'Mince pie, by Robin');
+  // the look's picture comes with it, on a signed link that works without signing in; a changed link doesn't
+  const pic = await fetch(B + msg.image);
+  assert.equal(pic.status, 200); assert.equal(pic.headers.get('content-type'), 'image/jpeg');
+  assert.equal((await fetch(B + msg.image.replace(/\.(\d)/, (_, d) => '.' + ((+d + 1) % 10)))).status, 404);   // a later expiry
+  assert.equal((await fetch(B + msg.image.replace(/.$/, c => c === 'A' ? 'B' : 'A'))).status, 404);
   // a browser the push service says is gone is dropped
   for (let i = 0; i < 50; i++) { if ((await (await call('GET', '/api/admin/push', null, c)).json()).count === 1) break; await new Promise(r => setTimeout(r, 50)); }
   assert.equal((await (await call('GET', '/api/admin/push', null, c)).json()).count, 1);
