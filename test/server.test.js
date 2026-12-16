@@ -102,3 +102,19 @@ test('the favicon is served', async () => {
     const r = await call('GET', u); assert.equal(r.status, 200); assert.equal(r.headers.get('content-type'), t);
   }
 });
+
+test('built-in looks saved without a credit get their default credit once; one cleared later stays cleared', async () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'cm-')), port = PORT + 1, url = `http://localhost:${port}`;
+  const rec = (builtin, author, extra = {}) => ({ id: builtin.padEnd(12, 'x'), builtin, title: builtin, author, status: 'live', size: 0, thumb: true, hosts: [], sent: '2026-01-01', decided: '2026-01-01', pos: 0, ...extra });
+  fs.writeFileSync(path.join(d, 'looks.json'), JSON.stringify([rec('present', ''), rec('menorah', 'Someone Else'), rec('fur', '', { credited: true })]));
+  const run = async () => {
+    const p = spawn(process.execPath, ['server.js'], { env: { ...process.env, PORT: port, DATA_DIR: d, ADMIN_PASSWORD: 'x', RAILWAY_ENVIRONMENT: '', RAILWAY_ENVIRONMENT_ID: '' }, stdio: 'inherit' });
+    for (let i = 0; i < 50; i++) { try { await fetch(url + '/health'); break; } catch { await new Promise(r => setTimeout(r, 100)); } }
+    const { looks } = await (await fetch(url + '/api/variants')).json();
+    await new Promise(r => { p.once('exit', r); p.kill(); });
+    return Object.fromEntries(looks.map(l => [l.builtin, l.author]));
+  };
+  const a = await run();
+  assert.equal(a.present, 'James Monaghan'); assert.equal(a.menorah, 'Someone Else'); assert.equal(a.fur, '');
+  assert.equal(a.tinsel, 'James Monaghan');   // added fresh, with its credit
+});

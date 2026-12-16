@@ -30,11 +30,12 @@ const find = id => looks.find(l => l.id === id);
 // Their code lives in public/index.html, but the server keeps their record like any upload's: its name, credit,
 // place in the set, and whether it's on the site at all. Each is added the first time the server sees its key, so a new
 // built-in look only needs a line here (and its pictures in public/thumbs). Credits are written without "By".
+const JM = 'James Monaghan';
 const BUILTINS = [
-  ['black', 'Glass'], ['fur', 'Snowball'], ['fir', 'Fir tree'], ['santa', 'Big red suit'], ['present', 'Present'],
-  ['tinsel', 'Tinsel'], ['knit', 'Jumper'], ['menorah', 'Menorah', 'Joshua Brain Jaffe'], ['candy', 'Candy cane'],
-  ['ginger', 'Gingerbread'], ['ice', 'Ice skating', 'Nicholas Kidd'], ['cracker', 'Cracker'],
-  ['turkey', 'Turkey', 'James Monaghan'], ['reindeer', 'Reindeer'], ['humbug', 'Bah, humbug', 'Ellie Bloomfield'],
+  ['black', 'Glass', JM], ['fur', 'Snowball', JM], ['fir', 'Fir tree', JM], ['santa', 'Big red suit', JM], ['present', 'Present', JM],
+  ['tinsel', 'Tinsel', JM], ['knit', 'Jumper', JM], ['menorah', 'Menorah', 'Joshua Brain Jaffe'], ['candy', 'Candy cane', JM],
+  ['ginger', 'Gingerbread', JM], ['ice', 'Ice skating', 'Nicholas Kidd'], ['cracker', 'Cracker', JM],
+  ['turkey', 'Turkey', JM], ['reindeer', 'Reindeer', JM], ['humbug', 'Bah, humbug', 'Ellie Bloomfield'],
 ];
 // names a built-in look used to have: a look still under one of them takes its new name (a name chosen at /admin stays)
 const RENAMED = { santa: ['Santa'], fir: ['Christmas tree'] };
@@ -43,10 +44,14 @@ const lastPos = list => Math.max(-1, ...list.map(l => l.pos ?? -1));
 {
   const now = new Date().toISOString(), fresh = !looks.some(l => l.builtin);
   const add = BUILTINS.filter(([key]) => !looks.some(l => l.builtin === key)).map(([key, title, author = '']) =>
-    ({ id: crypto.randomBytes(9).toString('base64url'), builtin: key, title, author, status: 'live', size: 0, thumb: true, hosts: [], sent: now, decided: now }));
+    ({ id: crypto.randomBytes(9).toString('base64url'), builtin: key, title, author, credited: true, status: 'live', size: 0, thumb: true, hosts: [], sent: now, decided: now }));
   const renamed = looks.map(l => {
     const now = l.builtin && RENAMED[l.builtin]?.includes(l.title) && BUILTINS.find(b => b[0] === l.builtin);
     return now ? { ...l, title: now[1] } : l;
+  }).map(l => {   // built-in looks saved with no credit take the one above, once (a credit cleared at /admin later stays cleared)
+    if (!l.builtin || l.credited) return l;
+    const b = BUILTINS.find(b => b[0] === l.builtin);
+    return { ...l, credited: true, ...(!l.author && b?.[2] ? { author: b[2] } : {}) };
   });
   if (renamed.some((l, i) => l !== looks[i])) save(renamed);
   if (add.length) {
