@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>Admin · Critical Mischief</title>
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/figtree@5.1.1/500.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/figtree@5.1.1/800.css">
 <link rel="stylesheet" href="/admin/admin.css">
@@ -17,7 +19,7 @@
   <button class="main">Sign in</button>
 </form>
 <main id="app" hidden>
-  <header><h1>Uploaded looks</h1><a href="/" target="_blank" rel="noopener">Open the site</a><button id="logout" type="button">Sign out</button></header>
+  <header><h1>Looks</h1><a href="/" target="_blank" rel="noopener">Open the site</a><button id="logout" type="button">Sign out</button></header>
   <p class="warn" id="warn" hidden>No volume is attached to this Railway service, so every upload will be lost on the next deploy. Attach one before sharing the site.</p>
   <nav id="tabs" aria-label="Filter looks"></nav>
   <p class="err" id="err" role="alert"></p>
@@ -27,7 +29,7 @@
   <div class="stage" id="stage"></div>
   <form id="edit">
     <label>Name<input id="title" maxlength="40" required autocomplete="off"></label>
-    <label>Credit<input id="author" maxlength="60" required autocomplete="off"></label>
+    <label>Credit<input id="author" maxlength="60" required autocomplete="off" placeholder="No credit"></label>
     <p id="meta"></p>
     <p class="err" id="viewErr" role="alert"></p>
     <div class="row">

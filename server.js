@@ -26,6 +26,35 @@ const save = next => {   // written aside then swapped in, so a crash can't leav
 const file = (id, ext) => path.join(FILES, id + ext);
 const find = id => looks.find(l => l.id === id);
 
+/* ---------------- the looks built into the site ---------------- */
+// Their code lives in public/index.html, but the server keeps their record like any upload's: its name, credit,
+// place in the set, and whether it's on the site at all. Each is added the first time the server sees its key, so a new
+// built-in look only needs a line here (and its pictures in public/thumbs). Credits are written without "By".
+const BUILTINS = [
+  ['black', 'Glass'], ['fur', 'Snowball'], ['fir', 'Christmas tree'], ['santa', 'Santa'], ['present', 'Present'],
+  ['tinsel', 'Tinsel'], ['knit', 'Jumper'], ['menorah', 'Menorah', 'Joshua Brain Jaffe'], ['candy', 'Candy cane'],
+  ['ginger', 'Gingerbread'], ['ice', 'Ice skating', 'Nicholas Kidd'], ['cracker', 'Cracker'],
+  ['turkey', 'Turkey', 'James Monaghan'], ['reindeer', 'Reindeer'], ['humbug', 'Bah, humbug', 'Ellie Bloomfield'],
+];
+const byOrder = (a, b) => (a.pos ?? Infinity) - (b.pos ?? Infinity) || (a.decided < b.decided ? -1 : 1);
+const lastPos = list => Math.max(-1, ...list.map(l => l.pos ?? -1));
+{
+  const now = new Date().toISOString(), fresh = !looks.some(l => l.builtin);
+  const add = BUILTINS.filter(([key]) => !looks.some(l => l.builtin === key)).map(([key, title, author = '']) =>
+    ({ id: crypto.randomBytes(9).toString('base64url'), builtin: key, title, author, status: 'live', size: 0, thumb: true, hosts: [], sent: now, decided: now }));
+  if (add.length) {
+    let next;
+    if (fresh) {   // first run with built-in looks on the server: they lead, in the order above, then the uploads in the order they went live
+      next = [...add, ...looks];
+      next.filter(l => l.status === 'live').sort(byOrder).forEach((l, i) => (l.pos = l.builtin ? BUILTINS.findIndex(b => b[0] === l.builtin) : BUILTINS.length + i));
+    } else {       // one added to the code later goes on the end of the set
+      let n = lastPos(looks); next = [...looks, ...add.map(l => ({ ...l, pos: ++n }))];
+    }
+    save(next);
+  }
+}
+const pics = l => l.builtin ? { thumb: `/thumbs/${l.builtin}.webp`, thumbPortrait: `/thumbs/${l.builtin}-portrait.webp` } : { thumb: l.thumb ? '/t/' + l.id : '' };
+
 /* ---------------- uploaded pages are locked down ---------------- */
 // The sandbox gives each one an origin of its own, so it can't reach the site, its cookies or /admin, even when opened
 // directly. It may load libraries from these CDNs and nothing else, so what was approved is what people see.
@@ -79,22 +108,25 @@ const text = (v, max, what) => {
 };
 
 /* ---------------- the site's own files, compressed once ---------------- */
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.png': 'image/png', '.webp': 'image/webp' };
 const asset = f => {
-  const raw = fs.readFileSync(path.join(ROOT, f));
-  return { raw, gz: zlib.gzipSync(raw), tag: '"' + crypto.createHash('sha256').update(raw).digest('base64url').slice(0, 20) + '"', type: TYPES[path.extname(f)] };
+  const raw = fs.readFileSync(path.join(ROOT, f)), squeeze = /\.(html|js|css|svg|ico)$/.test(f);   // pictures are already compressed
+  return { raw, gz: squeeze ? zlib.gzipSync(raw) : null, tag: '"' + crypto.createHash('sha256').update(raw).digest('base64url').slice(0, 20) + '"', type: TYPES[path.extname(f)] };
 };
 const ASSETS = {
   '/': asset('public/index.html'), '/starter.html': asset('public/starter.html'),
   '/community.js': asset('public/community.js'), '/community.css': asset('public/community.css'),
   '/admin': asset('admin/admin.html'), '/admin/admin.js': asset('admin/admin.js'), '/admin/admin.css': asset('admin/admin.css'),
+  '/favicon.ico': asset('public/icons/favicon.ico'), '/favicon.svg': asset('public/icons/favicon.svg'), '/apple-touch-icon.png': asset('public/icons/apple-touch-icon.png'),
 };
+for (const f of fs.readdirSync(path.join(ROOT, 'public/thumbs'))) if (f.endsWith('.webp')) ASSETS['/thumbs/' + f] = asset('public/thumbs/' + f);
 const ADMIN_CSP = "default-src 'none'; script-src 'self'; style-src 'self' https://cdn.jsdelivr.net; font-src https://cdn.jsdelivr.net; img-src 'self'; connect-src 'self'; frame-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'";
 function serve(req, res, p) {
   const a = ASSETS[p], h = { 'content-type': a.type, 'cache-control': 'no-cache', etag: a.tag, vary: 'accept-encoding', 'x-frame-options': 'SAMEORIGIN' };
   if (p.startsWith('/admin')) h['content-security-policy'] = ADMIN_CSP;
   if (req.headers['if-none-match'] === a.tag) return send(res, 304, null, h);
-  const gz = /\bgzip\b/.test(req.headers['accept-encoding'] || '');
+  const gz = a.gz && /\bgzip\b/.test(req.headers['accept-encoding'] || '');
   send(res, 200, gz ? a.gz : a.raw, gz ? { ...h, 'content-encoding': 'gzip' } : h);
 }
 
@@ -121,19 +153,23 @@ async function route(req, res) {
     if (Object.hasOwn(ASSETS, p)) return serve(req, res, p);
     if (p === '/health') return json(res, 200, { ok: true });
     if (p === '/api/config') return json(res, 200, { maxBytes: MAX_HTML, previewCsp: PAGE_CSP });
-    if (p === '/api/variants') return json(res, 200, looks.filter(l => l.status === 'live').sort((a, b) => a.decided < b.decided ? -1 : 1).map(({ id, title, author, thumb }) => ({ id, title, author, thumb })));
+    // every look on the site, in order; plus the built-in ones that have been taken off, so the page can leave them out
+    if (p === '/api/variants') return json(res, 200, {
+      looks: looks.filter(l => l.status === 'live').sort(byOrder).map(l => ({ id: l.id, title: l.title, author: l.author, ...(l.builtin ? { builtin: l.builtin } : {}), ...pics(l) })),
+      off: looks.filter(l => l.builtin && l.status !== 'live').map(l => l.builtin),
+    });
     if ((m = /^\/(v|t)\/([\w-]{12})$/.exec(p))) {
-      const l = find(m[2]); if (!l || l.status !== 'live') throw new Oops(404, 'That look isn’t here.');
+      const l = find(m[2]); if (!l || l.status !== 'live' || l.builtin) throw new Oops(404, 'That look isn’t here.');
       return m[1] === 'v' ? pageOf(res, l.id) : thumbOf(res, l);
     }
     if (p === '/api/admin/looks') {
       if (!PASSWORD) return json(res, 503, { error: 'Set ADMIN_PASSWORD in the service’s variables, then redeploy.', setup: true });
       if (!isAdmin(req)) throw new Oops(401, 'Sign in first.');
-      return json(res, 200, { looks: [...looks].reverse(), ephemeral: EPHEMERAL });
+      return json(res, 200, { looks: [...looks].reverse().map(l => ({ ...l, ...pics(l) })), ephemeral: EPHEMERAL });
     }
     if ((m = /^\/admin\/(look|thumb)\/([\w-]{12})$/.exec(p))) {
       if (!isAdmin(req)) throw new Oops(401, 'Sign in first.');
-      const l = find(m[2]); if (!l) throw new Oops(404, 'That look isn’t here.');
+      const l = find(m[2]); if (!l || l.builtin) throw new Oops(404, 'That look isn’t here.');
       return m[1] === 'look' ? pageOf(res, l.id) : thumbOf(res, l);
     }
     throw new Oops(404, 'Not found');
@@ -167,10 +203,22 @@ async function route(req, res) {
     return json(res, 200, { ok: true }, { 'set-cookie': cookie(req, until + '.' + sign(until), 12 * 3600) });
   }
   if (req.method === 'POST' && p === '/api/admin/logout') return json(res, 200, { ok: true }, { 'set-cookie': cookie(req, '', 0) });
+  if (req.method === 'PUT' && p === '/api/admin/order') {   // the live looks, in the order they should appear
+    if (!isAdmin(req)) throw new Oops(401, 'Sign in first.');
+    const { ids } = await body(req, 50_000);
+    if (!Array.isArray(ids) || ids.some(id => typeof id !== 'string')) throw new Oops(400, 'Send the looks in order.');
+    const live = looks.filter(l => l.status === 'live'), rank = new Map(ids.map((id, i) => [id, i]));
+    const ordered = [...live].sort((a, b) => (rank.get(a.id) ?? Infinity) - (rank.get(b.id) ?? Infinity) || byOrder(a, b));
+    const pos = new Map(ordered.map((l, i) => [l.id, i]));
+    save(looks.map(l => pos.has(l.id) ? { ...l, pos: pos.get(l.id) } : l));
+    return json(res, 200, { ok: true });
+  }
   if ((m = /^\/api\/admin\/looks\/([\w-]{12})$/.exec(p))) {
     if (!isAdmin(req)) throw new Oops(401, 'Sign in first.');
-    if (!find(m[1])) throw new Oops(404, 'That look isn’t here any more.');
+    const l = find(m[1]);
+    if (!l) throw new Oops(404, 'That look isn’t here any more.');
     if (req.method === 'DELETE') {
+      if (l.builtin) throw new Oops(400, 'Looks built into the site can’t be deleted. Take it down instead.');
       save(looks.filter(l => l.id !== m[1]));
       for (const ext of ['.html', '.jpg']) fs.rmSync(file(m[1], ext), { force: true });
       return json(res, 200, { ok: true });
@@ -178,8 +226,12 @@ async function route(req, res) {
     if (req.method === 'PATCH') {
       const b = await body(req, 10_000), set = {};
       if ('title' in b) set.title = text(b.title, 40, 'a name');
-      if ('author' in b) set.author = text(b.author, 60, 'a credit');
-      if ('status' in b) { if (!['live', 'rejected'].includes(b.status)) throw new Oops(400, 'Unknown status.'); set.status = b.status; set.decided = new Date().toISOString(); }
+      if ('author' in b) set.author = l.builtin && !String(b.author ?? '').trim() ? '' : text(b.author, 60, 'a credit');   // built-in looks don't need a credit
+      if ('status' in b) {
+        if (!['live', 'rejected'].includes(b.status)) throw new Oops(400, 'Unknown status.');
+        set.status = b.status; set.decided = new Date().toISOString();
+        if (b.status === 'live' && l.status !== 'live') set.pos = lastPos(looks.filter(x => x.status === 'live')) + 1;   // goes on the end of the set
+      }
       if (!find(m[1])) throw new Oops(404, 'That look isn’t here any more.');
       save(looks.map(l => l.id === m[1] ? { ...l, ...set } : l));
       return json(res, 200, { ok: true });

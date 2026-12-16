@@ -20,6 +20,16 @@ Needs Node 22 or newer. There is nothing to install.
 
 Keep the service at one replica: uploads are stored as files on the volume.
 
+## The list of looks
+
+The server keeps one list of every look on the site: the ones built into the site (Glass, Snowball, Christmas tree and
+the rest) and the approved uploads. At `/admin` you can rename any look, change its credit, move it earlier or later,
+and take it off the site or put it back. The site opens on the first look in the list.
+
+The built-in looks' code is still in `public/index.html`, so they can't be deleted, only taken down. Their pictures are
+in `public/thumbs`. To add a new built-in look, add it to `BUILTINS` in `server.js`: the server adds it to the end of
+the list on its next start. `/?look=fir` opens the site on a given look.
+
 ## How uploaded looks work
 
 - Each upload is a complete HTML page, made from `public/starter.html`. It is shown in a sandboxed frame, so it can't
@@ -31,6 +41,7 @@ Keep the service at one replica: uploads are stored as files on the volume.
 ## Files
 
 - `server.js`: the whole server
-- `public/index.html`: the site and the built-in looks
+- `public/index.html`: the site and the built-in looks' code
+- `public/thumbs`, `public/icons`: the built-in looks' pictures, and the favicon
 - `public/community.js`, `community.css`: uploaded looks and the Make your own panel
 - `admin/`: the approval page

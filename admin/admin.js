@@ -1,7 +1,7 @@
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
-const TABS = [['waiting', 'Waiting', 'Nothing is waiting for approval.'], ['live', 'Live', 'No uploaded looks are live yet.'], ['rejected', 'Rejected', 'Nothing has been rejected.']];
-let looks = [], tab = 'waiting', open = null;
+const TABS = [['live', 'On the site', 'No looks are on the site.'], ['waiting', 'Waiting', 'Nothing is waiting for approval.'], ['rejected', 'Off the site', 'Nothing has been taken down or rejected.']];
+let looks = [], tab = null, open = null;
 
 async function api(method, url, data) {
   let r; try { r = await fetch(url, { method, headers: data ? { 'content-type': 'application/json' } : {}, body: data && JSON.stringify(data) }); }
@@ -14,7 +14,7 @@ async function api(method, url, data) {
 async function load() {
   try {
     const out = await api('GET', '/api/admin/looks');
-    looks = out.looks; $('warn').hidden = !out.ephemeral; $('login').hidden = true; $('app').hidden = false; $('err').textContent = ''; draw();
+    looks = out.looks; tab ??= looks.some(l => l.status === 'waiting') ? 'waiting' : 'live'; $('warn').hidden = !out.ephemeral; $('login').hidden = true; $('app').hidden = false; $('err').textContent = ''; draw();
   } catch (err) {
     if (err.status === 401) return;
     if ($('app').hidden) { $('login').hidden = false; $('loginErr').textContent = err.message; } else $('err').textContent = err.message;
@@ -26,21 +26,35 @@ function draw() {
     const b = el('button', { type: 'button', textContent: `${name} (${looks.filter(l => l.status === id).length})`, onclick: () => { tab = id; draw(); } });
     b.setAttribute('aria-pressed', tab === id); return b;
   }));
+  // the looks on the site are shown in the order visitors see them, and can be moved
   const list = looks.filter(l => l.status === tab);
-  $('list').replaceChildren(...(list.length ? list.map(l => el('li', {}, el('button', { type: 'button', onclick: () => show(l) },
-    el('span', { className: 'pic' }, l.thumb ? el('img', { src: '/admin/thumb/' + l.id, alt: '', loading: 'lazy' }) : 'No picture'),
-    el('b', { textContent: l.title }), el('small', { textContent: `By ${l.author}, ${day(l.sent)}` }))))
+  if (tab === 'live') list.sort((a, b) => (a.pos ?? Infinity) - (b.pos ?? Infinity));
+  const pic = l => l.builtin ? l.thumb : l.thumb ? '/admin/thumb/' + l.id : '';
+  const about = l => l.builtin ? 'Built into the site' + (l.author ? `, by ${l.author}` : '') : `By ${l.author}, ${day(l.sent)}`;
+  const mover = (i, d, label) => el('button', { type: 'button', className: 'move', textContent: d < 0 ? '←' : '→', title: label, ariaLabel: label, disabled: !list[i + d], onclick: () => move(list, i, d) });
+  $('list').replaceChildren(...(list.length ? list.map((l, i) => el('li', {}, el('button', { type: 'button', className: 'card', onclick: () => show(l) },
+    el('span', { className: 'pic' }, pic(l) ? el('img', { src: pic(l), alt: '', loading: 'lazy' }) : 'No picture'),
+    el('b', { textContent: l.title }), el('small', { textContent: about(l) })),
+    ...(tab === 'live' ? [el('span', { className: 'moves' }, el('small', { textContent: `${i + 1} of ${list.length}` }), mover(i, -1, 'Move earlier'), mover(i, 1, 'Move later'))] : [])))
     : [el('li', { className: 'empty', textContent: TABS.find(t => t[0] === tab)[2] })]));
+}
+async function move(list, i, d) {
+  const ids = list.map(l => l.id); [ids[i], ids[i + d]] = [ids[i + d], ids[i]];
+  try { await api('PUT', '/api/admin/order', { ids }); await load(); } catch (err) { $('err').textContent = err.message; }
 }
 function show(l) {
   open = l;
-  const f = el('iframe', { title: 'Preview of ' + l.title }); f.setAttribute('sandbox', 'allow-scripts'); f.src = '/admin/look/' + l.id;
+  const f = el('iframe', { title: 'Preview of ' + l.title });
+  // a built-in look is the site itself, opened on that look; an upload stays sandboxed
+  if (l.builtin) f.src = '/?look=' + encodeURIComponent(l.builtin); else { f.setAttribute('sandbox', 'allow-scripts'); f.src = '/admin/look/' + l.id; }
   $('stage').replaceChildren(f);
-  $('title').value = l.title; $('author').value = l.author; $('viewErr').textContent = '';
-  $('meta').textContent = `Sent ${day(l.sent)}, ${l.size > 1048576 ? (l.size / 1048576).toFixed(1) + ' MB' : Math.ceil(l.size / 1024) + ' KB'}.` +
-    (l.hosts.length ? ` Mentions other websites (${l.hosts.join(', ')}). Anything it tries to load from them is blocked.` : '');
-  $('approve').textContent = l.status === 'live' ? 'Save changes' : 'Approve';
+  $('title').value = l.title; $('author').value = l.author; $('author').required = !l.builtin; $('viewErr').textContent = '';
+  $('meta').textContent = l.builtin ? 'Built into the site’s code. It can be renamed, moved or taken down, but not deleted.'
+    : `Sent ${day(l.sent)}, ${l.size > 1048576 ? (l.size / 1048576).toFixed(1) + ' MB' : Math.ceil(l.size / 1024) + ' KB'}.` +
+      (l.hosts.length ? ` Mentions other websites (${l.hosts.join(', ')}). Anything it tries to load from them is blocked.` : '');
+  $('approve').textContent = l.status === 'live' ? 'Save changes' : l.builtin ? 'Put back on the site' : 'Approve';
   $('reject').textContent = l.status === 'live' ? 'Take down' : 'Reject'; $('reject').hidden = l.status === 'rejected';
+  $('remove').hidden = !!l.builtin;
   $('view').showModal();
 }
 $('view').addEventListener('close', () => { $('stage').replaceChildren(); open = null; });

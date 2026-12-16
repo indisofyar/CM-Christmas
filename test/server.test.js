@@ -19,13 +19,14 @@ test.before(start); test.after(stop);
 
 test('an upload stays private until it is approved, and can be taken down', async () => {
   assert.equal((await call('POST', '/api/variants', look)).status, 201);
-  assert.deepEqual(await (await call('GET', '/api/variants')).json(), []);
+  const uploads = async () => (await (await call('GET', '/api/variants')).json()).looks.filter(l => !l.builtin);
+  assert.deepEqual(await uploads(), []);
   assert.equal((await call('GET', '/api/admin/looks')).status, 401);
   assert.equal((await call('POST', '/api/admin/login', { password: 'nope' })).status, 401);
   const login = await call('POST', '/api/admin/login', { password: 'correct horse' });
   const set = login.headers.get('set-cookie'); assert.match(set, /HttpOnly; SameSite=Strict/);
   const c = { cookie: set.split(';')[0] };
-  const [l] = (await (await call('GET', '/api/admin/looks', null, c)).json()).looks;
+  const [l] = (await (await call('GET', '/api/admin/looks', null, c)).json()).looks.filter(l => !l.builtin);
   assert.equal(l.status, 'waiting'); assert.deepEqual(l.hosts, ['evil.example']);
   for (const u of ['/v/', '/admin/look/', '/admin/thumb/']) assert.notEqual((await call('GET', u + l.id)).status, 200);
   assert.equal((await call('PATCH', '/api/admin/looks/' + l.id, { status: 'live' })).status, 401);
@@ -33,7 +34,8 @@ test('an upload stays private until it is approved, and can be taken down', asyn
   assert.equal((await call('PATCH', '/api/admin/looks/' + l.id, { status: 'live' }, { ...c, origin: 'null' })).status, 403);
   assert.equal((await call('PATCH', '/api/admin/looks/' + l.id, { status: 'live' }, c)).status, 200);
   await stop(); await start();   // survives a restart
-  assert.equal((await (await call('GET', '/api/variants')).json())[0].title, 'Pudding');
+  const after = (await (await call('GET', '/api/variants')).json()).looks;
+  assert.equal(after.at(-1).title, 'Pudding'); assert.equal(after.filter(l => l.builtin).length, 15);   // approved looks go on the end
   const page = await call('GET', '/v/' + l.id), csp = page.headers.get('content-security-policy');
   assert.match(csp, /sandbox allow-scripts$/); assert.doesNotMatch(csp, /allow-same-origin|evil/);
   assert.equal(await page.text(), look.html);
@@ -54,4 +56,29 @@ test('forged cookies and path tricks get nowhere', async () => {
 test('password guessing is limited', async () => {
   let s; for (let i = 0; i < 9; i++) s = (await call('POST', '/api/admin/login', { password: 'x' })).status;
   assert.equal(s, 429);
+});
+
+test('the built-in looks are on the server: they can be renamed, moved and taken down, but not deleted', async () => {
+  await stop(); await start();   // the test above used up the sign-in tries
+  const set = (await call('POST', '/api/admin/login', { password: 'correct horse' })).headers.get('set-cookie'), c = { cookie: set.split(';')[0] };
+  const list = async () => (await (await call('GET', '/api/variants')).json());
+  const { looks } = await list();
+  assert.deepEqual(looks.slice(0, 3).map(l => [l.builtin, l.title]), [['black', 'Glass'], ['fur', 'Snowball'], ['fir', 'Christmas tree']]);
+  assert.equal((await call('GET', looks[0].thumb)).headers.get('content-type'), 'image/webp');
+  const glass = looks[0], tree = looks[2];
+  assert.equal((await call('DELETE', '/api/admin/looks/' + glass.id, null, c)).status, 400);
+  assert.equal((await call('PATCH', '/api/admin/looks/' + glass.id, { title: 'Orange glass', author: '' }, c)).status, 200);
+  assert.equal((await call('PUT', '/api/admin/order', { ids: [tree.id, glass.id] }, c)).status, 200);
+  assert.equal((await call('PATCH', '/api/admin/looks/' + looks[1].id, { status: 'rejected' }, c)).status, 200);
+  await stop(); await start();   // survives a restart, and isn't added a second time
+  let now = await list();
+  assert.deepEqual(now.looks.slice(0, 2).map(l => l.title), ['Christmas tree', 'Orange glass']);
+  assert.deepEqual(now.off, ['fur']); assert.equal(now.looks.filter(l => l.builtin).length, 14);
+  assert.equal((await call('PATCH', '/api/admin/looks/' + looks[1].id, { status: 'live' }, c)).status, 200);
+  now = await list(); assert.equal(now.looks.at(-1).builtin, 'fur'); assert.deepEqual(now.off, []);
+});
+test('the favicon is served', async () => {
+  for (const [u, t] of [['/favicon.ico', 'image/x-icon'], ['/favicon.svg', 'image/svg+xml'], ['/apple-touch-icon.png', 'image/png']]) {
+    const r = await call('GET', u); assert.equal(r.status, 200); assert.equal(r.headers.get('content-type'), t);
+  }
 });

@@ -27,9 +27,9 @@ function hideFrame() {
   CM.covered = false; document.body.classList.remove('community');
   f.classList.remove('in'); setTimeout(() => f.remove(), 380);
 }
-fetch('/api/variants').then(r => r.json()).then(list => {
-  for (const v of list) CM.register({
-    name: 'community-' + v.id, title: v.title, credit: 'By ' + v.author, thumb: v.thumb ? '/t/' + v.id : '',
+CM.catalog.then(({ looks }) => {
+  for (const v of looks) if (!v.builtin) CM.register({
+    name: 'community-' + v.id, title: v.title, credit: 'By ' + v.author, thumb: v.thumb,
     material: CM.ctx.materials.glass,
     enter: () => showFrame(v.id, v.title), exit: hideFrame,
   });
