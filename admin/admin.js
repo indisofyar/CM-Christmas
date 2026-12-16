@@ -54,7 +54,7 @@ function show(l) {
       (l.hosts.length ? ` Mentions other websites (${l.hosts.join(', ')}). Anything it tries to load from them is blocked.` : '');
   $('approve').textContent = l.status === 'live' ? 'Save changes' : l.builtin ? 'Put back on the site' : 'Approve';
   $('reject').textContent = l.status === 'live' ? 'Take down' : 'Reject'; $('reject').hidden = l.status === 'rejected';
-  $('remove').hidden = !!l.builtin;
+  $('remove').hidden = $('replace').hidden = !!l.builtin;
   $('view').showModal();
 }
 $('view').addEventListener('close', () => { $('stage').replaceChildren(); open = null; });
@@ -66,6 +66,15 @@ async function act(work) {
 const url = () => '/api/admin/looks/' + open.id;
 $('edit').onsubmit = e => { e.preventDefault(); act(() => api('PATCH', url(), { title: $('title').value, author: $('author').value, ...(open.status === 'live' ? {} : { status: 'live' }) })); };
 $('reject').onclick = () => act(() => api('PATCH', url(), { status: 'rejected' }));
+// swap in a corrected .html file for this look; its name, credit, picture and place in the set stay the same
+$('replace').onclick = () => $('file').click();
+$('file').onchange = async () => {
+  const f = $('file').files[0]; $('file').value = ''; if (!f) return;
+  if (!/\.html?$/i.test(f.name)) { $('viewErr').textContent = 'That isn’t an HTML file.'; return; }
+  if (!confirm(`Replace the file for “${open.title}” with ${f.name}?` + (open.status === 'live' ? ' It changes on the site straight away.' : ''))) return;
+  const html = await f.text();
+  act(async () => { await api('PATCH', url(), { html }); });
+};
 $('remove').onclick = () => { if (confirm(`Delete “${open.title}” for good? This can’t be undone.`)) act(() => api('DELETE', url())); };
 $('login').onsubmit = async e => {
   e.preventDefault(); $('loginErr').textContent = '';

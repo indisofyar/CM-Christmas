@@ -2,16 +2,13 @@
 #lookFrame { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; z-index: 10; opacity: 0; transition: opacity .35s ease; background: #f8faf3; }
 #lookFrame.in { opacity: 1; }
 body.ss #lookFrame { pointer-events: none; }
-#nextBtn { position: fixed; right: 22px; bottom: 22px; z-index: 20; display: none; font: 500 13px/1 Figtree, "Helvetica Neue", Helvetica, Arial, sans-serif; padding: 11px 16px; border-radius: 999px; cursor: pointer; }
-body.community #nextBtn { display: block; }
+/* the Next look button matches Make your own and Screensaver: an outlined pill in the look's ink */
+#nextBtn { position: fixed; right: 22px; bottom: 22px; z-index: 20; display: none; font: 500 13px/1 Figtree, "Helvetica Neue", Helvetica, Arial, sans-serif; letter-spacing: .005em; padding: 11px 16px; border-radius: 999px; border: 1px solid var(--ink, #111); background: transparent; color: var(--ink, #111); cursor: pointer; transition: color .6s, border-color .6s, background-color .2s; }
+#nextBtn:hover { background: color-mix(in srgb, var(--ink, #111) 8%, transparent); }
+#nextBtn:focus-visible { outline: 2px solid var(--ink, #111); outline-offset: 3px; }
+body.community.needs-next #nextBtn { display: block; }
 body.menu-open #nextBtn, body.ss #nextBtn { opacity: 0; pointer-events: none; }
-/* we can't know an uploaded look's background colour, so the buttons carry their own */
-body.community:not(.menu-open) :is(#myoBtn, #ssBtn, #menuBtn, #nextBtn) { background: rgba(255,255,255,.92); color: #111; border: 1px solid rgba(0,0,0,.14); }
-body.community:not(.menu-open) :is(#myoBtn, #ssBtn, #menuBtn, #nextBtn):hover { background: #fff; }
-#nextBtn:focus-visible { outline: 2px solid #111; outline-offset: 3px; }
-body.community #credit:not(:empty) { bottom: 22px; padding: 11px 14px; border-radius: 999px; background: rgba(255,255,255,.92); color: #111; opacity: 1; max-width: calc(50vw - 110px); box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-body.community.menu-open #credit { opacity: 0 !important; }
-@media (max-width: 560px) { body.community #credit:not(:empty) { left: 16px; bottom: 70px; max-width: calc(100vw - 32px); } #nextBtn { right: 16px; } body.community #myoBtn { left: 16px; transform: none; } }
+@media (max-width: 560px) { #nextBtn { right: 16px; } }
 
 #myoPanel [hidden] { display: none; }
 #myoPanel h2:focus { outline: none; }

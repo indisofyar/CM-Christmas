@@ -38,7 +38,19 @@ test('an upload stays private until it is approved, and can be taken down', asyn
   assert.equal(after.at(-1).title, 'Pudding'); assert.equal(after.filter(l => l.builtin).length, 15);   // approved looks go on the end
   const page = await call('GET', '/v/' + l.id), csp = page.headers.get('content-security-policy');
   assert.match(csp, /sandbox allow-scripts$/); assert.doesNotMatch(csp, /allow-same-origin|evil/);
-  assert.equal(await page.text(), look.html);
+  const served = await page.text();   // the look as uploaded, with the site's helper script added straight after the doctype
+  assert.ok(served.startsWith('<!doctype html><script>')); assert.ok(served.endsWith(look.html.slice('<!doctype html>'.length)));
+  assert.equal(after.at(-1).ends, false);   // doesn't move on by itself: gets a Next look button
+  // an admin can swap in a corrected file; the look keeps its name, credit and place
+  const fixed = '<!doctype html><html><head></head><body><script>onclick = () => CriticalMischief.next()</script></body></html>';
+  assert.equal((await call('PATCH', '/api/admin/looks/' + l.id, { html: fixed })).status, 401);
+  assert.equal((await call('PATCH', '/api/admin/looks/' + l.id, { html: 'hello' }, c)).status, 400);
+  assert.equal((await call('PATCH', '/api/admin/looks/' + l.id, { html: fixed }, c)).status, 200);
+  assert.match(await (await call('GET', '/v/' + l.id)).text(), /^<!doctype html><html><head><script>.*CriticalMischief\.next\(\)<\/script><\/body><\/html>$/s);
+  const now = (await (await call('GET', '/api/variants')).json()).looks.at(-1);
+  assert.equal(now.title, 'Pudding'); assert.equal(now.ends, true);
+  const builtin = (await (await call('GET', '/api/admin/looks', null, c)).json()).looks.find(x => x.builtin);
+  assert.equal((await call('PATCH', '/api/admin/looks/' + builtin.id, { html: fixed }, c)).status, 400);   // built-in looks have no file
   assert.equal((await call('PATCH', '/api/admin/looks/' + l.id, { status: 'rejected' }, c)).status, 200);
   assert.equal((await call('GET', '/v/' + l.id)).status, 404);
   assert.equal((await call('DELETE', '/api/admin/looks/' + l.id, null, c)).status, 200);
