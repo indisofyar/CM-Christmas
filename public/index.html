@@ -1872,7 +1872,7 @@ function menuLayout(force) {
   for (let i = 0; i < N; i++) {
     const el = document.createElement('div');
     el.className = 'tile'; el.tabIndex = 0; el.setAttribute('role', 'button'); el.dataset.i = i;
-    el.innerHTML = '<div class="pic"></div><div class="lbl"><b></b><i></i></div><div class="shade"></div>';
+    el.innerHTML = '<div class="pic"></div><div class="lbl"><b></b><i></i></div>';
     const L = LOOKS[i], pic = el.firstChild, src = (menuPortrait() && L.thumbP) || L.thumb || `/thumbs/${L.name}.webp`;
     if (src) pic.style.backgroundImage = `url("${src}")`; else { pic.classList.add('blank'); pic.style.background = L.bg && L.bg[0] || '#d9d4cc'; }
     pic.dataset.name = lookName(L);
@@ -1888,7 +1888,7 @@ function menuLayout(force) {
     const el = document.createElement('div');
     el.className = 'tile myo'; el.tabIndex = 0; el.setAttribute('role', 'button'); el.dataset.i = 'myo';
     el.setAttribute('aria-label', 'Make your own look');
-    el.innerHTML = '<div class="pic"><span><b>Get up to festive mischief!</b><i>Make your own</i></span></div><div class="shade"></div>';
+    el.innerHTML = '<div class="pic"><span><b>Get up to festive mischief!</b><i>Make your own</i></span></div>';
     field.appendChild(el);
     menu.pool.push({ el, i: N, span: spare, x: 0, y: 0, myo: true });
   }
@@ -1915,24 +1915,16 @@ function menuClamp(k) {
   if (tx !== menu.ox) { menu.ox += (tx - menu.ox) * k; if (Math.sign(menu.vx) !== Math.sign(tx - menu.ox)) menu.vx = 0; }
   if (ty !== menu.oy) { menu.oy += (ty - menu.oy) * k; if (Math.sign(menu.vy) !== Math.sign(ty - menu.oy)) menu.vy = 0; }
 }
-// the grid sits on a gently bulging surface: each tile turns away from the middle of the screen and sinks back the further
-// out it is, and darkens. Dragging (or a throw) bends it further; it eases back as the grid slows down.
-const WARP = { turn: 11, turnDrag: 12, sink: 80, sinkDrag: 140, lift: 30, back: 90, shade: 0.38 };
+// the tiles laid flat (they're what the keyboard and screen readers use; the lens below draws what you see,
+// or, without WebGL2, the flat tiles show)
 function menuPlace(dt = 0) {
   const { th, cw } = menuDims(), el = document.getElementById('looksMenu');
   el.style.setProperty('--th', th + 'px');
-  const W2 = innerWidth / 2, H2 = innerHeight / 2, k = menu.warp;
-  const turn = WARP.turn + WARP.turnDrag * k, sink = WARP.sink + WARP.sinkDrag * k;
   for (const t of menu.pool) {
     const c = menuCell(t.i), w = (t.span ? Math.round(cw * t.span) : c.w) + 1;   // a pixel of overlap so no hairline shows between tiles
     t.x = c.x + menu.ox; t.y = c.y + menu.oy;
     t.el.style.width = w + 'px'; t.wpx = w;
-    if (mgl.on) { t.el.style.transform = `translate3d(${t.x.toFixed(1)}px, ${t.y.toFixed(1)}px, 0)`; t.el.classList.toggle('now', t.i === lookIdx); continue; }
-    // where the tile's middle is, from the middle of the screen (-1 to 1 across it, further off screen)
-    const nx = Math.max(-1.8, Math.min(1.8, (t.x + w / 2 - W2) / W2)), ny = Math.max(-1.8, Math.min(1.8, (t.y + th / 2 - H2) / H2));
-    const r2 = nx * nx + ny * ny;
-    t.el.style.transform = `translate3d(${t.x.toFixed(1)}px, ${t.y.toFixed(1)}px, ${(WARP.lift - WARP.back * k - r2 * sink).toFixed(1)}px) rotateX(${(ny * turn * 0.8).toFixed(2)}deg) rotateY(${(-nx * turn).toFixed(2)}deg)`;
-    t.el.style.setProperty('--shade', Math.min(0.8, r2 * WARP.shade * (1 + k * 0.6)).toFixed(3));
+    t.el.style.transform = `translate3d(${t.x.toFixed(1)}px, ${t.y.toFixed(1)}px, 0)`;
     t.el.classList.toggle('now', t.i === lookIdx);
   }
   if (mgl.on) mglDraw(dt);
@@ -5596,14 +5588,13 @@ CM.register({
   #looksMenu.in { opacity: 1; transition: opacity .35s ease; }
   #looksMenu.out { opacity: 0; transition: opacity .35s ease; }
   #looksMenu canvas.gl { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-  #looksMenu.gl .field { opacity: 0; pointer-events: none; perspective: none; }
+  #looksMenu.gl .field { opacity: 0; pointer-events: none; }
   #looksMenu.gl.overtile { cursor: pointer !important; }
   #looksMenu.grabbing, #looksMenu.grabbing .tile { cursor: grabbing !important; }
   #looksMenu.still { cursor: default !important; }
-  #looksMenu .field { position: absolute; inset: 0; perspective: 1100px; perspective-origin: 50% 50%; transform-style: preserve-3d; }
+  #looksMenu .field { position: absolute; inset: 0; }
   /* rounded tiles with a hairline of black between them, like cards laid on a curved table */
-  #looksMenu .tile { position: absolute; left: 0; top: 0; height: var(--th); overflow: hidden; cursor: pointer !important; outline: none; will-change: transform; background: #1b1916; clip-path: inset(4px round 14px); backface-visibility: hidden; }
-  #looksMenu.in .tile > .shade, #looksMenu .tile > .shade { position: absolute; inset: 0; background: #000; opacity: var(--shade, 0); transform: none; transition: none; pointer-events: none; }
+  #looksMenu .tile { position: absolute; left: 0; top: 0; height: var(--th); overflow: hidden; cursor: pointer !important; outline: none; will-change: transform; background: #1b1916; clip-path: inset(4px round 14px); }
   #looksMenu .tile > * { opacity: 0; transform: scale(1.06); }
   #looksMenu.in .tile > * { opacity: 1; transform: none; transition: opacity .5s ease var(--d, 0s), transform .9s cubic-bezier(.2,.8,.2,1) var(--d, 0s); }
   #looksMenu .pic { position: absolute; inset: 0; background: #111 center / cover no-repeat; }
