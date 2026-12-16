@@ -109,11 +109,25 @@ $('notify').onclick = async () => {
   } catch (err) { $('err').textContent = err.message; }
   pushState().catch(() => {});
 };
+// says where it got to: the server, the push service (Chrome's is at Google), or this browser
 $('testPush').onclick = async () => {
-  $('err').textContent = '';
-  try { const sub = await pushState(); if (sub) await api('POST', '/api/admin/push/test', { endpoint: sub.endpoint }); } catch (err) { $('err').textContent = err.message; }
+  const b = $('testPush'); $('err').textContent = ''; $('note').textContent = ''; b.disabled = true; b.textContent = 'Sending…';
+  try {
+    const sub = await pushState(); if (!sub) return;
+    window.__cmPushSeen = false;
+    const r = await api('POST', '/api/admin/push/test', { endpoint: sub.endpoint });
+    if (!r.ok) { $('err').textContent = `The push service (${r.host}) turned it down: ${r.status || 'no answer'} ${r.said}`.trim(); return; }
+    await new Promise(res => setTimeout(res, 2500));
+    $('note').textContent = window.__cmPushSeen
+      ? 'Sent, and this browser got it. If no notification appeared, your computer is hiding Chrome’s notifications: allow them for Google Chrome in its notification settings (on a Mac, System Settings › Notifications › Google Chrome) and check Do Not Disturb or Focus is off.'
+      : 'The push service took it, but it hasn’t reached this browser yet. Give it a minute; if nothing comes, turn notifications off and on again here.';
+  } catch (err) { $('err').textContent = err.message; }
+  finally { b.disabled = false; b.textContent = 'Send a test'; }
 };
-if (canPush) navigator.serviceWorker.addEventListener('message', e => { if (e.data?.cm === 'reload') load(); });   // a notification was clicked
+if (canPush) navigator.serviceWorker.addEventListener('message', e => {
+  if (e.data?.cm === 'reload') load();   // a notification was clicked
+  if (e.data?.cm === 'pushed') window.__cmPushSeen = true;   // one arrived (for Send a test)
+});
 $('login').onsubmit = async e => {
   e.preventDefault(); $('loginErr').textContent = '';
   try { await api('POST', '/api/admin/login', { password: $('password').value }); $('password').value = ''; await load(); }

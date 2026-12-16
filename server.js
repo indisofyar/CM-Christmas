@@ -102,17 +102,22 @@ function vapidAuth(endpoint, site) {
   const sig = crypto.sign('sha256', Buffer.from(head + '.' + claims), { key: VAPID_KEY, dsaEncoding: 'ieee-p1363' });
   return `vapid t=${head}.${claims}.${b64u(sig)}, k=${VAPID_PUBLIC}`;
 }
-async function notify(message) {
-  const gone = [];
-  await Promise.all(push.subs.map(async sub => {
+// sends to every browser with notifications on (or just `only`), and says how each went
+async function notify(message, only) {
+  const gone = [], out = [];
+  await Promise.all(push.subs.filter(s => !only || s.endpoint === only).map(async sub => {
+    const host = new URL(sub.endpoint).host;
     try {
       const r = await fetch(sub.endpoint, { method: 'POST', body: sealPush(sub, JSON.stringify(message)), signal: AbortSignal.timeout(10_000), headers: {
         'content-encoding': 'aes128gcm', 'content-type': 'application/octet-stream', ttl: '86400', urgency: 'high', authorization: vapidAuth(sub.endpoint, sub.site) } });
+      const said = r.ok ? '' : (await r.text()).slice(0, 300);
       if (r.status === 404 || r.status === 410) gone.push(sub.endpoint);   // that browser turned notifications off, or was reset
-      else if (!r.ok) console.warn('push: %s answered %d %s', new URL(sub.endpoint).host, r.status, (await r.text()).slice(0, 200));
-    } catch (err) { console.warn('push: couldn’t reach %s: %s', new URL(sub.endpoint).host, err.message); }
+      if (!r.ok) console.warn('push: %s answered %d %s', host, r.status, said);
+      out.push({ host, status: r.status, said });
+    } catch (err) { console.warn('push: couldn’t reach %s: %s', host, err.message); out.push({ host, status: 0, said: err.message }); }
   }));
   if (gone.length) { push.subs = push.subs.filter(s => !gone.includes(s.endpoint)); savePush(); }
+  return out;
 }
 // a browser's subscription, as PushSubscription.toJSON() gives it
 function pushSub(b, req) {
@@ -345,8 +350,8 @@ async function route(req, res) {
     const b = await body(req, 10_000);
     if (p.endsWith('/test') && req.method === 'POST') {
       const sub = push.subs.find(s => s.endpoint === b.endpoint); if (!sub) throw new Oops(404, 'Notifications aren’t on in this browser.');
-      await notify({ title: 'Notifications are on', body: 'You’ll hear here when someone sends in a new look.', url: '/admin', tag: 'test' });
-      return json(res, 200, { ok: true });
+      const [r] = await notify({ title: 'Notifications are on', body: 'You’ll hear here when someone sends in a new look.', url: '/admin', tag: 'test' }, sub.endpoint);
+      return json(res, 200, { ok: r.status >= 200 && r.status < 300, ...r });
     }
     if (req.method === 'POST') {
       const sub = pushSub(b, req);
