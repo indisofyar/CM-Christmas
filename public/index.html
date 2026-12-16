@@ -1934,7 +1934,7 @@ function menuPlace(dt = 0) {
 // the DOM tiles stay underneath, unseen, for the keyboard and screen readers. Without WebGL2 the CSS version shows.
 // k: how much it bulges (more while moving: kDrag), mag: how much bigger the tile in the middle shows, zoom: how far it
 // pulls back while moving, shade: how dark it gets toward the corners
-const LENS = { k: 0.32, kDrag: 0.25, mag: 1.1, zoom: 0.125, shade: 0.6 };
+const LENS = { k: 0.16, kDrag: 0.25, mag: 1.1, zoom: 0.125, shade: 0.45 };
 const mgl = { gl: null, on: false, prog: null, u: {}, n: 0, t0: 0 };
 function lensKZ() { return [LENS.k + LENS.kDrag * menu.warp, (1 - LENS.zoom * menu.warp) * LENS.mag / (1 + LENS.k)]; }
 // a point on screen (px from its middle) to where it sits on the flat grid (px from the screen's middle)
