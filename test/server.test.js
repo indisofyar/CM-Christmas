@@ -77,6 +77,14 @@ test('the built-in looks are on the server: they can be renamed, moved and taken
   assert.equal((await call('PATCH', '/api/admin/looks/' + looks[1].id, { status: 'live' }, c)).status, 200);
   now = await list(); assert.equal(now.looks.at(-1).builtin, 'fur'); assert.deepEqual(now.off, []);
 });
+test('built-in looks under an old default name get the new one', async () => {
+  await stop();
+  const file = path.join(dir, 'looks.json'), all = JSON.parse(fs.readFileSync(file, 'utf8'));
+  fs.writeFileSync(file, JSON.stringify(all.map(l => l.builtin === 'santa' ? { ...l, title: 'Santa' } : l.builtin === 'ice' ? { ...l, title: 'Skates' } : l)));
+  await start();
+  const { looks } = await (await call('GET', '/api/variants')).json(), t = k => looks.find(l => l.builtin === k).title;
+  assert.equal(t('santa'), 'Big red suit'); assert.equal(t('ice'), 'Skates');
+});
 test('the favicon is served', async () => {
   for (const [u, t] of [['/favicon.ico', 'image/x-icon'], ['/favicon.svg', 'image/svg+xml'], ['/apple-touch-icon.png', 'image/png']]) {
     const r = await call('GET', u); assert.equal(r.status, 200); assert.equal(r.headers.get('content-type'), t);

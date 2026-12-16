@@ -1751,7 +1751,7 @@ let shake = null;
 // click a look to go to it.
 // switched off on the live site for now: build.py sets NAV_ON (python3 build.py nav)
 const NAV_ON = true;
-const LOOK_NAMES = { menorah: 'Menorah', black: 'Glass', fur: 'Snowball', fir: 'Fir tree', santa: 'Santa', present: 'Present', tinsel: 'Tinsel', knit: 'Jumper', candy: 'Candy cane', ginger: 'Gingerbread', ice: 'Ice skating', cracker: 'Cracker', turkey: 'Turkey', reindeer: 'Reindeer', humbug: 'Bah, humbug' };
+const LOOK_NAMES = { menorah: 'Menorah', black: 'Glass', fur: 'Snowball', fir: 'Fir tree', santa: 'Big red suit', present: 'Present', tinsel: 'Tinsel', knit: 'Jumper', candy: 'Candy cane', ginger: 'Gingerbread', ice: 'Ice skating', cracker: 'Cracker', turkey: 'Turkey', reindeer: 'Reindeer', humbug: 'Bah, humbug' };
 const lookName = L => L.title || LOOK_NAMES[L.name] || L.name.replace(/(^|[-_ ])\w/g, s => s.toUpperCase()).replace(/[-_]/g, ' ');
 const menu = { open: false, built: false, ox: 0, oy: 0, vx: 0, vy: 0, drag: null, pool: [], pending: -1, raf: 0, last: 0 };
 // landscape tiles in 5 columns, or portrait tiles in 3 columns on a phone (or any tall window)
