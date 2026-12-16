@@ -50,7 +50,7 @@ function show(l) {
   $('stage').replaceChildren(f);
   $('title').value = l.title; $('author').value = l.author; $('author').required = !l.builtin; $('viewErr').textContent = '';
   $('meta').textContent = l.builtin ? 'Built into the site’s code. It can be renamed, moved or taken down, but not deleted.'
-    : `Sent ${day(l.sent)}${l.replaced ? `, file replaced ${day(l.replaced)}` : ''}, ${l.size > 1048576 ? (l.size / 1048576).toFixed(1) + ' MB' : Math.ceil(l.size / 1024) + ' KB'}.` +
+    : `Sent ${day(l.sent)}, ${l.size > 1048576 ? (l.size / 1048576).toFixed(1) + ' MB' : Math.ceil(l.size / 1024) + ' KB'}.` +
       (l.hosts.length ? ` Mentions other websites (${l.hosts.join(', ')}). Anything it tries to load from them is blocked.` : '');
   $('approve').textContent = l.status === 'live' ? 'Save changes' : l.builtin ? 'Put back on the site' : 'Approve';
   $('reject').textContent = l.status === 'live' ? 'Take down' : 'Reject'; $('reject').hidden = l.status === 'rejected';
@@ -66,12 +66,14 @@ async function act(work) {
 const url = () => '/api/admin/looks/' + open.id;
 $('edit').onsubmit = e => { e.preventDefault(); act(() => api('PATCH', url(), { title: $('title').value, author: $('author').value, ...(open.status === 'live' ? {} : { status: 'live' }) })); };
 $('reject').onclick = () => act(() => api('PATCH', url(), { status: 'rejected' }));
-// swap in a new version of an uploaded look's file; it keeps its name, credit, place and menu picture
-$('replace').onclick = () => $('replaceFile').click();
-$('replaceFile').onchange = () => {
-  const f = $('replaceFile').files[0]; $('replaceFile').value = ''; if (!f) return;
+// swap in a corrected .html file for this look; its name, credit, picture and place in the set stay the same
+$('replace').onclick = () => $('file').click();
+$('file').onchange = async () => {
+  const f = $('file').files[0]; $('file').value = ''; if (!f) return;
   if (!/\.html?$/i.test(f.name)) { $('viewErr').textContent = 'That isn’t an HTML file.'; return; }
-  act(async () => api('PUT', url() + '/file', { html: await f.text() }));
+  if (!confirm(`Replace the file for “${open.title}” with ${f.name}?` + (open.status === 'live' ? ' It changes on the site straight away.' : ''))) return;
+  const html = await f.text();
+  act(async () => { await api('PATCH', url(), { html }); });
 };
 $('remove').onclick = () => { if (confirm(`Delete “${open.title}” for good? This can’t be undone.`)) act(() => api('DELETE', url())); };
 $('login').onsubmit = async e => {

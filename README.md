@@ -35,13 +35,13 @@ the list on its next start. `/?look=fir` opens the site on a given look.
 - Each upload is a complete HTML page, made from `public/starter.html`. It is shown in a sandboxed frame, so it can't
   touch the site, its cookies or the admin, even when opened directly at `/v/<id>`.
 - It can load libraries from jsDelivr, cdnjs, unpkg and Google Fonts. Everything else is blocked (`CDNS` in `server.js`).
-- The looks flow into one another: when an uploaded look is done, it calls `nextLook()` from the starter (which sends
-  the site the message `cm:next`), and the site moves on to the next look. A look with several stages calls it on the
-  click after its last stage, instead of starting over. One that never calls it stays until the visitor presses
-  "Next look".
-- To put up a new version of an uploaded look, open it at `/admin` and use Replace file. It keeps its name, credit,
-  place and menu picture.
 - The menu picture is taken from the preview when the visitor submits.
+- So uploads fit in with the built-in looks, the server adds a small script to each page as it serves it (`bridge` in
+  `server.js`). It tells the site whether the look is dark or light, so the menu, Screensaver, Make your own and the credit
+  take the right colour, and passes on the arrow keys. It also gives the look `CriticalMischief.next()`: like clicking
+  the logo in the built-in looks, it moves on. Looks that never call it get a Next look button.
+- The starter (`public/starter.html`) asks for no buttons or text of the look's own, and for a click on the logo to move on.
+- To fix an upload, open it at `/admin` and use Replace file. Its name, credit, picture and place stay the same.
 - Limits: 6 MB a file, 10 uploads an hour per visitor, 100 waiting for approval at once.
 
 ## Files

@@ -38,7 +38,19 @@ test('an upload stays private until it is approved, and can be taken down', asyn
   assert.equal(after.at(-1).title, 'Pudding'); assert.equal(after.filter(l => l.builtin).length, 15);   // approved looks go on the end
   const page = await call('GET', '/v/' + l.id), csp = page.headers.get('content-security-policy');
   assert.match(csp, /sandbox allow-scripts$/); assert.doesNotMatch(csp, /allow-same-origin|evil/);
-  assert.equal(await page.text(), look.html);
+  const served = await page.text();   // the look as uploaded, with the site's helper script added straight after the doctype
+  assert.ok(served.startsWith('<!doctype html><script>')); assert.ok(served.endsWith(look.html.slice('<!doctype html>'.length)));
+  assert.equal(after.at(-1).ends, false);   // doesn't move on by itself: gets a Next look button
+  // an admin can swap in a corrected file; the look keeps its name, credit and place
+  const fixed = '<!doctype html><html><head></head><body><script>onclick = () => CriticalMischief.next()</script></body></html>';
+  assert.equal((await call('PATCH', '/api/admin/looks/' + l.id, { html: fixed })).status, 401);
+  assert.equal((await call('PATCH', '/api/admin/looks/' + l.id, { html: 'hello' }, c)).status, 400);
+  assert.equal((await call('PATCH', '/api/admin/looks/' + l.id, { html: fixed }, c)).status, 200);
+  assert.match(await (await call('GET', '/v/' + l.id)).text(), /^<!doctype html><html><head><script>.*CriticalMischief\.next\(\)<\/script><\/body><\/html>$/s);
+  const now = (await (await call('GET', '/api/variants')).json()).looks.at(-1);
+  assert.equal(now.title, 'Pudding'); assert.equal(now.ends, true);
+  const builtin = (await (await call('GET', '/api/admin/looks', null, c)).json()).looks.find(x => x.builtin);
+  assert.equal((await call('PATCH', '/api/admin/looks/' + builtin.id, { html: fixed }, c)).status, 400);   // built-in looks have no file
   assert.equal((await call('PATCH', '/api/admin/looks/' + l.id, { status: 'rejected' }, c)).status, 200);
   assert.equal((await call('GET', '/v/' + l.id)).status, 404);
   assert.equal((await call('DELETE', '/api/admin/looks/' + l.id, null, c)).status, 200);
@@ -85,24 +97,24 @@ test('built-in looks under an old default name get the new one', async () => {
   const { looks } = await (await call('GET', '/api/variants')).json(), t = k => looks.find(l => l.builtin === k).title;
   assert.equal(t('santa'), 'Big red suit'); assert.equal(t('ice'), 'Skates');
 });
-test('an uploaded look’s file can be replaced, keeping its place; a built-in look’s can’t', async () => {
-  await stop(); await start();
-  const set = (await call('POST', '/api/admin/login', { password: 'correct horse' })).headers.get('set-cookie'), c = { cookie: set.split(';')[0] };
-  assert.equal((await call('POST', '/api/variants', look)).status, 201);
-  const all = async () => (await (await call('GET', '/api/admin/looks', null, c)).json()).looks;
-  const up = (await all()).find(l => !l.builtin), glass = (await all()).find(l => l.builtin === 'black');
-  await call('PATCH', '/api/admin/looks/' + up.id, { status: 'live' }, c);
-  const html = '<!doctype html><script>parent.postMessage("cm:next", "*")</script>';
-  assert.equal((await call('PUT', '/api/admin/looks/' + up.id + '/file', { html })).status, 401);
-  assert.equal((await call('PUT', '/api/admin/looks/' + up.id + '/file', { html: 'nope' }, c)).status, 400);
-  assert.equal((await call('PUT', '/api/admin/looks/' + up.id + '/file', { html }, c)).status, 200);
-  assert.equal((await call('PUT', '/api/admin/looks/' + glass.id + '/file', { html }, c)).status, 400);
-  assert.equal(await (await call('GET', '/v/' + up.id)).text(), html);
-  const now = (await all()).find(l => l.id === up.id);
-  assert.equal(now.status, 'live'); assert.equal(now.pos, up.pos ?? now.pos); assert.deepEqual(now.hosts, []); assert.equal(now.title, 'Pudding');
-});
 test('the favicon is served', async () => {
   for (const [u, t] of [['/favicon.ico', 'image/x-icon'], ['/favicon.svg', 'image/svg+xml'], ['/apple-touch-icon.png', 'image/png']]) {
     const r = await call('GET', u); assert.equal(r.status, 200); assert.equal(r.headers.get('content-type'), t);
   }
+});
+
+test('built-in looks saved without a credit get their default credit once; one cleared later stays cleared', async () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'cm-')), port = PORT + 1, url = `http://localhost:${port}`;
+  const rec = (builtin, author, extra = {}) => ({ id: builtin.padEnd(12, 'x'), builtin, title: builtin, author, status: 'live', size: 0, thumb: true, hosts: [], sent: '2026-01-01', decided: '2026-01-01', pos: 0, ...extra });
+  fs.writeFileSync(path.join(d, 'looks.json'), JSON.stringify([rec('present', ''), rec('menorah', 'Someone Else'), rec('fur', '', { credited: true })]));
+  const run = async () => {
+    const p = spawn(process.execPath, ['server.js'], { env: { ...process.env, PORT: port, DATA_DIR: d, ADMIN_PASSWORD: 'x', RAILWAY_ENVIRONMENT: '', RAILWAY_ENVIRONMENT_ID: '' }, stdio: 'inherit' });
+    for (let i = 0; i < 50; i++) { try { await fetch(url + '/health'); break; } catch { await new Promise(r => setTimeout(r, 100)); } }
+    const { looks } = await (await fetch(url + '/api/variants')).json();
+    await new Promise(r => { p.once('exit', r); p.kill(); });
+    return Object.fromEntries(looks.map(l => [l.builtin, l.author]));
+  };
+  const a = await run();
+  assert.equal(a.present, 'James Monaghan'); assert.equal(a.menorah, 'Someone Else'); assert.equal(a.fur, '');
+  assert.equal(a.tinsel, 'James Monaghan');   // added fresh, with its credit
 });

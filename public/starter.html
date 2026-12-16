@@ -11,10 +11,14 @@
   idea on, around or out of the logo; don't shrink it, move it, or put it inside something that does.
   The background, materials, effects and interactions are all yours.
 
-  ON THE SITE, CLICKING THE LOGO MOVES ON: the looks flow into one another, so when yours is done, clicking the logo
-  takes visitors to the next look. Call nextLook() (below) at that moment. If your look changes over several clicks,
-  call it on the click after the last stage, instead of starting over: on the site it hands over to the next look,
-  and opened on its own it does nothing, so loop back to the start there if you like (nextLook() returns false).
+  FIT IN WITH THE OTHER LOOKS: the site puts its own buttons over your look (the menu, Screensaver, Make your own and
+  your credit), so:
+    - no buttons, labels, instructions or other text on screen: let people find the fun by pointing and clicking, the
+      way the built-in looks do (change the cursor, make things wobble or glow when the pointer is near)
+    - keep the bottom-left corner, the bottom-middle and the top corners clear
+    - every interaction should work with a mouse AND with a finger on a phone (press and drag, not just the keyboard)
+    - when the fun is over, a click on the logo moves on to the next look: call CriticalMischief.next(), as the click
+      handler below does. If your look has stages, move on only after the last one.
 
   TO SHARE IT, the result has to be one HTML file that works on its own (Claude: please give it back as a single
   downloadable .html file):
@@ -89,15 +93,7 @@ function resize() {
 }
 addEventListener('resize', resize); resize();
 
-// tells the Critical Mischief site your look is done, so it moves on to the next one. Keep this as it is.
-// Returns false when the look is open on its own (not on the site), where there is no next look.
-function nextLook() {
-  if (window.parent === window) return false;
-  window.parent.postMessage('cm:next', '*');
-  return true;
-}
-
-// it leans toward the cursor; click it for a little shake, and on the site that moves on to the next look
+// it leans toward the cursor; click it for a little shake, then the site moves on to the next look
 const pointer = new THREE.Vector2(), ray = new THREE.Raycaster();
 addEventListener('pointermove', e => pointer.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1));
 let shake = 0;
@@ -105,7 +101,7 @@ renderer.domElement.addEventListener('click', e => {
   ray.setFromCamera(new THREE.Vector2(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1), camera);
   if (!ray.intersectObjects(inner.children).length) return;
   shake = 1;
-  setTimeout(nextLook, 350);   // a beat to see the shake first
+  setTimeout(() => window.CriticalMischief?.next(), 500);   // on the site this moves on; opened on its own it does nothing
 });
 
 // falling snow, like the rest of the Critical Mischief site (keep it, or restyle it to suit your look)

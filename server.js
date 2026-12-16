@@ -30,11 +30,12 @@ const find = id => looks.find(l => l.id === id);
 // Their code lives in public/index.html, but the server keeps their record like any upload's: its name, credit,
 // place in the set, and whether it's on the site at all. Each is added the first time the server sees its key, so a new
 // built-in look only needs a line here (and its pictures in public/thumbs). Credits are written without "By".
+const JM = 'James Monaghan';
 const BUILTINS = [
-  ['black', 'Glass'], ['fur', 'Snowball'], ['fir', 'Fir tree'], ['santa', 'Big red suit'], ['present', 'Present'],
-  ['tinsel', 'Tinsel'], ['knit', 'Jumper'], ['menorah', 'Menorah', 'Joshua Brain Jaffe'], ['candy', 'Candy cane'],
-  ['ginger', 'Gingerbread'], ['ice', 'Ice skating', 'Nicholas Kidd'], ['cracker', 'Cracker'],
-  ['turkey', 'Turkey', 'James Monaghan'], ['reindeer', 'Reindeer'], ['humbug', 'Bah, humbug', 'Ellie Bloomfield'],
+  ['black', 'Glass', JM], ['fur', 'Snowball', JM], ['fir', 'Fir tree', JM], ['santa', 'Big red suit', JM], ['present', 'Present', JM],
+  ['tinsel', 'Tinsel', JM], ['knit', 'Jumper', JM], ['menorah', 'Menorah', 'Joshua Brain Jaffe'], ['candy', 'Candy cane', JM],
+  ['ginger', 'Gingerbread', JM], ['ice', 'Ice skating', 'Nicholas Kidd'], ['cracker', 'Cracker', JM],
+  ['turkey', 'Turkey', JM], ['reindeer', 'Reindeer', JM], ['humbug', 'Bah, humbug', 'Ellie Bloomfield'],
 ];
 // names a built-in look used to have: a look still under one of them takes its new name (a name chosen at /admin stays)
 const RENAMED = { santa: ['Santa'], fir: ['Christmas tree'] };
@@ -43,10 +44,14 @@ const lastPos = list => Math.max(-1, ...list.map(l => l.pos ?? -1));
 {
   const now = new Date().toISOString(), fresh = !looks.some(l => l.builtin);
   const add = BUILTINS.filter(([key]) => !looks.some(l => l.builtin === key)).map(([key, title, author = '']) =>
-    ({ id: crypto.randomBytes(9).toString('base64url'), builtin: key, title, author, status: 'live', size: 0, thumb: true, hosts: [], sent: now, decided: now }));
+    ({ id: crypto.randomBytes(9).toString('base64url'), builtin: key, title, author, credited: true, status: 'live', size: 0, thumb: true, hosts: [], sent: now, decided: now }));
   const renamed = looks.map(l => {
     const now = l.builtin && RENAMED[l.builtin]?.includes(l.title) && BUILTINS.find(b => b[0] === l.builtin);
     return now ? { ...l, title: now[1] } : l;
+  }).map(l => {   // built-in looks saved with no credit take the one above, once (a credit cleared at /admin later stays cleared)
+    if (!l.builtin || l.credited) return l;
+    const b = BUILTINS.find(b => b[0] === l.builtin);
+    return { ...l, credited: true, ...(!l.author && b?.[2] ? { author: b[2] } : {}) };
   });
   if (renamed.some((l, i) => l !== looks[i])) save(renamed);
   if (add.length) {
@@ -81,6 +86,64 @@ function otherHosts(html) {
   return [...hosts].filter(h => !CDNS.includes(h) && h !== 'www.w3.org').slice(0, 20);
 }
 
+// Added to every uploaded page as it is served, so it fits in with the built-in looks. It tells the site whether the
+// look is dark or light (the site's buttons switch colour to suit), passes on the arrow keys the look doesn't use (they
+// move between looks), and gives the look CriticalMischief.next() to move on, as clicking the logo does in the others.
+function bridge() {
+  const tell = m => parent.postMessage({ cm: 'look', ...m }, '*');
+  window.CriticalMischief = window.ChristMass = { next: () => tell({ next: true }) };
+  const get = HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext = function (type, opts) {   // keeps the last frame readable, to see its colours
+    return get.call(this, type, /webgl/.test(type) ? { ...opts, preserveDrawingBuffer: true } : opts);
+  };
+  const probe = document.createElement('canvas'); probe.width = probe.height = 12;
+  const px = get.call(probe, '2d', { willReadFrequently: true });
+  let ink = '';
+  // the page's own background, for where the canvas is see-through: its colour, or the average of its gradient
+  const lumOf = (r, g, b) => (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+  const cssLum = () => {
+    for (const el of [document.body, document.documentElement]) {
+      const cs = getComputedStyle(el), found = [];
+      for (const m of (cs.backgroundColor + ' ' + cs.backgroundImage).matchAll(/rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?\)/g))
+        if (m[4] !== '0') found.push(lumOf(+m[1], +m[2], +m[3]));
+      if (found.length) return found.reduce((a, b) => a + b) / found.length;
+    }
+    return -1;
+  };
+  const look = () => {
+    const back = cssLum();
+    let sum = 0, n = 0;
+    try {
+      const src = [...document.querySelectorAll('canvas')].sort((a, b) => b.width * b.height - a.width * a.height)[0];
+      if (src && src.width > 1) {   // the edges of the picture, where the buttons sit
+        px.clearRect(0, 0, 12, 12); px.drawImage(src, 0, 0, 12, 12);
+        const d = px.getImageData(0, 0, 12, 12).data;
+        for (let y = 0; y < 12; y++) for (let x = 0; x < 12; x++) {
+          if (x > 1 && x < 10 && y > 1 && y < 10) continue;
+          const i = (y * 12 + x) * 4, a = d[i + 3] / 255;
+          if (back < 0 && a < 0.5) continue;
+          sum += a * lumOf(d[i], d[i + 1], d[i + 2]) + (1 - a) * Math.max(back, 0); n++;
+        }
+      }
+    } catch {}
+    const lum = n ? sum / n : back;
+    const next = lum < 0 ? '' : lum > 0.55 ? '#111' : '#fff';
+    if (next && next !== ink) tell({ ink: (ink = next) });
+  };
+  addEventListener('load', look); setInterval(look, 1500);   // reading the picture back costs a little, so not too often
+  addEventListener('keydown', e => {
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') setTimeout(() => { if (!e.defaultPrevented) tell({ key: e.key }); });
+  });
+}
+const BRIDGE = `<script>(${bridge})()</script>`;
+const withBridge = html => {   // straight after <head>, so it runs before the look's own code
+  const at = html.match(/<head(\s[^>]*)?>/i) || html.match(/<!doctype[^>]*>/i);
+  return at ? html.slice(0, at.index + at[0].length) + BRIDGE + html.slice(at.index + at[0].length) : BRIDGE + html;
+};
+// does the look move on by itself (CriticalMischief.next())? If not, the site shows a Next look button with it
+const endsItself = html => /\b(CriticalMischief|ChristMass)\s*\??\.\s*next\b/.test(html);
+if (looks.some(l => !l.builtin && !('ends' in l))) save(looks.map(l => l.builtin || 'ends' in l ? l : { ...l, ends: fs.existsSync(file(l.id, '.html')) && endsItself(fs.readFileSync(file(l.id, '.html'), 'utf8')) }));
+
 /* ---------------- small http helpers ---------------- */
 class Oops extends Error { constructor(status, message) { super(message); this.status = status; } }
 const SAFE = { 'x-content-type-options': 'nosniff', 'referrer-policy': 'strict-origin-when-cross-origin' };
@@ -107,6 +170,12 @@ function limiter(max, ms) {
   const get = k => { const v = seen.get(k); return v && v.until > Date.now() ? v : { n: 0, until: Date.now() + ms }; };
   return { full: k => get(k).n >= max, add: k => { const v = get(k); v.n++; seen.set(k, v); }, clear: k => seen.delete(k) };
 }
+const page = html => {   // checks an uploaded page; gives its size
+  if (typeof html !== 'string' || !/<(!doctype html|html|body|script|canvas|svg)\b/i.test(html)) throw new Oops(400, 'That doesn’t look like an HTML page.');
+  const size = Buffer.byteLength(html);
+  if (size > MAX_HTML) throw new Oops(413, 'That file is too big.');
+  return size;
+};
 const text = (v, max, what) => {
   const s = typeof v === 'string' ? v.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, ' ').replace(/\s+/g, ' ').trim() : '';
   if (!s) throw new Oops(400, `Add ${what}.`);
@@ -146,16 +215,9 @@ function isAdmin(req) {
   const m = /(?:^|;\s*)cm_admin=(\d+)\.([\w-]+)/.exec(req.headers.cookie || '');
   return !!(PASSWORD && m && +m[1] > Date.now() && same(sign(m[1]), m[2]));
 }
-// an uploaded page: checked, and its size returned
-function page(html) {
-  if (typeof html !== 'string' || !/<(!doctype html|html|body|script|canvas|svg)\b/i.test(html)) throw new Oops(400, 'That doesn’t look like an HTML page.');
-  const size = Buffer.byteLength(html);
-  if (size > MAX_HTML) throw new Oops(413, 'That file is too big.');
-  return size;
-}
 const tries = limiter(8, 15 * 60_000), uploads = limiter(10, 60 * 60_000);
 
-const pageOf = (res, id) => send(res, 200, fs.readFileSync(file(id, '.html')), { 'content-type': TYPES['.html'], 'content-security-policy': LOOK_CSP, 'cache-control': 'no-store' });
+const pageOf = (res, id) => send(res, 200, withBridge(fs.readFileSync(file(id, '.html'), 'utf8')), { 'content-type': TYPES['.html'], 'content-security-policy': LOOK_CSP, 'cache-control': 'no-store' });
 const thumbOf = (res, l) => l.thumb ? send(res, 200, fs.readFileSync(file(l.id, '.jpg')), { 'content-type': 'image/jpeg', 'cache-control': 'no-cache' }) : send(res, 404, 'No picture');
 
 /* ---------------- routes ---------------- */
@@ -167,9 +229,10 @@ async function route(req, res) {
     if (Object.hasOwn(ASSETS, p)) return serve(req, res, p);
     if (p === '/health') return json(res, 200, { ok: true });
     if (p === '/api/config') return json(res, 200, { maxBytes: MAX_HTML, previewCsp: PAGE_CSP });
-    // every look on the site, in order; plus the built-in ones that have been taken off, so the page can leave them out
+    // every look on the site, in order; plus the built-in ones that have been taken off, so the page can leave them out.
+    // ends: an uploaded look that moves on by itself, so it needs no Next look button
     if (p === '/api/variants') return json(res, 200, {
-      looks: looks.filter(l => l.status === 'live').sort(byOrder).map(l => ({ id: l.id, title: l.title, author: l.author, ...(l.builtin ? { builtin: l.builtin } : {}), ...pics(l) })),
+      looks: looks.filter(l => l.status === 'live').sort(byOrder).map(l => ({ id: l.id, title: l.title, author: l.author, ...(l.builtin ? { builtin: l.builtin } : { ends: !!l.ends }), ...pics(l) })),
       off: looks.filter(l => l.builtin && l.status !== 'live').map(l => l.builtin),
     });
     if ((m = /^\/(v|t)\/([\w-]{12})$/.exec(p))) {
@@ -202,7 +265,7 @@ async function route(req, res) {
     const thumb = !!pic && pic.length < MAX_THUMB && pic[0] === 0xff && pic[1] === 0xd8 && pic[2] === 0xff;
     const id = crypto.randomBytes(9).toString('base64url');
     fs.writeFileSync(file(id, '.html'), b.html); if (thumb) fs.writeFileSync(file(id, '.jpg'), pic);
-    save([...looks, { id, title, author, status: 'waiting', size, thumb, hosts: otherHosts(b.html), sent: new Date().toISOString(), decided: null }]);
+    save([...looks, { id, title, author, status: 'waiting', size, thumb, hosts: otherHosts(b.html), ends: endsItself(b.html), sent: new Date().toISOString(), decided: null }]);
     uploads.add(ip);
     return json(res, 201, { ok: true });
   }
@@ -225,16 +288,6 @@ async function route(req, res) {
     save(looks.map(l => pos.has(l.id) ? { ...l, pos: pos.get(l.id) } : l));
     return json(res, 200, { ok: true });
   }
-  if (req.method === 'PUT' && (m = /^\/api\/admin\/looks\/([\w-]{12})\/file$/.exec(p))) {   // a new version of an uploaded look: same place, name and status
-    if (!isAdmin(req)) throw new Oops(401, 'Sign in first.');
-    const l = find(m[1]);
-    if (!l) throw new Oops(404, 'That look isn’t here any more.');
-    if (l.builtin) throw new Oops(400, 'Looks built into the site are part of its code, so their file can’t be replaced here.');
-    const { html } = await body(req, MAX_BODY), size = page(html);
-    fs.writeFileSync(file(l.id, '.html') + '.tmp', html); fs.renameSync(file(l.id, '.html') + '.tmp', file(l.id, '.html'));
-    save(looks.map(x => x.id === l.id ? { ...x, size, hosts: otherHosts(html), replaced: new Date().toISOString() } : x));
-    return json(res, 200, { ok: true });
-  }
   if ((m = /^\/api\/admin\/looks\/([\w-]{12})$/.exec(p))) {
     if (!isAdmin(req)) throw new Oops(401, 'Sign in first.');
     const l = find(m[1]);
@@ -246,7 +299,11 @@ async function route(req, res) {
       return json(res, 200, { ok: true });
     }
     if (req.method === 'PATCH') {
-      const b = await body(req, 10_000), set = {};
+      const b = await body(req, MAX_BODY), set = {};
+      if ('html' in b) {
+        if (l.builtin) throw new Oops(400, 'Looks built into the site don’t have a file to replace.');
+        set.size = page(b.html); set.hosts = otherHosts(b.html); set.ends = endsItself(b.html);
+      }
       if ('title' in b) set.title = text(b.title, 40, 'a name');
       if ('author' in b) set.author = l.builtin && !String(b.author ?? '').trim() ? '' : text(b.author, 60, 'a credit');   // built-in looks don't need a credit
       if ('status' in b) {
@@ -255,6 +312,9 @@ async function route(req, res) {
         if (b.status === 'live' && l.status !== 'live') set.pos = lastPos(looks.filter(x => x.status === 'live')) + 1;   // goes on the end of the set
       }
       if (!find(m[1])) throw new Oops(404, 'That look isn’t here any more.');
+      if ('html' in b) {   // a corrected file for the same look: written aside, then swapped in
+        fs.writeFileSync(file(m[1], '.html.tmp'), b.html); fs.renameSync(file(m[1], '.html.tmp'), file(m[1], '.html'));
+      }
       save(looks.map(l => l.id === m[1] ? { ...l, ...set } : l));
       return json(res, 200, { ok: true });
     }

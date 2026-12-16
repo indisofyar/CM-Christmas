@@ -4,6 +4,9 @@ const $ = id => document.getElementById(id);
 const config = fetch('/api/config').then(r => r.json());
 
 /* ---------------- approved looks join the set ---------------- */
+// An uploaded look is shown in a sandboxed frame, so clicks on its logo don't reach the site. Looks that move on by
+// themselves (they call CriticalMischief.next(), which the server adds to each page) need nothing more; the rest get a
+// Next look button, in the same outlined style as the site's other buttons.
 const nextBtn = document.createElement('button');
 nextBtn.id = 'nextBtn'; nextBtn.type = 'button'; nextBtn.textContent = 'Next look';
 document.body.append(nextBtn);
@@ -11,32 +14,38 @@ nextBtn.addEventListener('click', e => { e.stopPropagation(); CM.next(); });
 nextBtn.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') e.stopPropagation(); });
 
 let frame = null;
-function showFrame(id, title) {
+function showFrame(v) {
   hideFrame();
   const f = frame = document.createElement('iframe');
-  f.id = 'lookFrame'; f.title = title;
+  f.id = 'lookFrame'; f.title = v.title;
   f.setAttribute('sandbox', 'allow-scripts');   // no same-origin: it can't touch this page, its cookies or the admin
-  f.src = '/v/' + id;
-  f.addEventListener('load', () => { if (frame !== f) return; f.classList.add('in'); setTimeout(() => { if (frame === f) CM.covered = true; }, 400); });
+  f.src = '/v/' + v.id;
+  f.addEventListener('load', () => { if (frame !== f) return; f.classList.add('in'); setTimeout(() => { if (frame === f) CM.covered = true; }, 400);
+    if (!document.activeElement || document.activeElement === document.body) f.focus({ preventScroll: true });   // its own keys work straight away
+  });
   document.body.append(f);
   document.body.classList.add('community');
+  document.body.classList.toggle('needs-next', !v.ends);
 }
 function hideFrame() {
   if (!frame) return;
   const f = frame; frame = null;
-  CM.covered = false; document.body.classList.remove('community');
+  CM.covered = false; document.body.classList.remove('community', 'needs-next');
   f.classList.remove('in'); setTimeout(() => f.remove(), 380);
 }
-// an uploaded look says it's done (the starter's nextLook()): fade it out and move on to the next look in the set
+// what the look's page tells us: its colouring, the arrow keys it doesn't use, and when it's done
 addEventListener('message', e => {
-  if (!frame || e.source !== frame.contentWindow || e.data !== 'cm:next') return;
-  hideFrame(); CM.next();
+  const d = e.data;
+  if (!frame || e.source !== frame.contentWindow || !d || d.cm !== 'look') return;
+  if (d.ink === '#111' || d.ink === '#fff') document.body.style.setProperty('--ink', d.ink);
+  if (d.next && !document.body.classList.contains('ss')) CM.next();
+  if (d.key === 'ArrowLeft' || d.key === 'ArrowRight') dispatchEvent(new KeyboardEvent('keydown', { key: d.key }));
 });
 CM.catalog.then(({ looks }) => {
   for (const v of looks) if (!v.builtin) CM.register({
     name: 'community-' + v.id, title: v.title, credit: 'By ' + v.author, thumb: v.thumb,
     material: CM.ctx.materials.glass,
-    enter: () => showFrame(v.id, v.title), exit: hideFrame,
+    enter: () => showFrame(v), exit: hideFrame,
   });
 }).catch(err => console.error('Could not load the uploaded looks', err));
 
@@ -75,6 +84,7 @@ panel.addEventListener('drop', e => { e.preventDefault(); const f = e.dataTransf
 
 // runs inside the preview, before the look's own code: lets us photograph its canvas, and reports anything blocked
 function previewAgent() {
+  window.CriticalMischief = window.ChristMass = { next() {} };   // the site gives looks this; in the preview it does nothing
   const get = HTMLCanvasElement.prototype.getContext;
   HTMLCanvasElement.prototype.getContext = function (type, opts) {
     return get.call(this, type, /webgl/.test(type) ? { ...opts, preserveDrawingBuffer: true } : opts);
