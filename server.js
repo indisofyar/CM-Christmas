@@ -1,0 +1,202 @@
+// Critical Mischief: serves the site, takes uploaded looks, and holds them until an admin approves them.
+// No dependencies. Everything uploaded lives in DATA_DIR (a Railway volume in production).
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import zlib from 'node:zlib';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.dirname(fileURLToPath(import.meta.url));
+const env = process.env;
+const ON_RAILWAY = !!env.RAILWAY_ENVIRONMENT_ID || !!env.RAILWAY_ENVIRONMENT;
+const DATA = path.resolve(env.DATA_DIR || env.RAILWAY_VOLUME_MOUNT_PATH || path.join(ROOT, 'data'));
+const EPHEMERAL = ON_RAILWAY && !env.RAILWAY_VOLUME_MOUNT_PATH;   // uploads would vanish on the next deploy
+const PASSWORD = env.ADMIN_PASSWORD || '';
+const MAX_HTML = 6 * 1024 * 1024, MAX_BODY = 10 * 1024 * 1024, MAX_THUMB = 500 * 1024;
+const MAX_WAITING = 100, MAX_WAITING_BYTES = 200 * 1024 * 1024;   // a flood of uploads can't fill the disk
+
+/* ---------------- storage: one index file, plus an .html and a .jpg per look ---------------- */
+const FILES = path.join(DATA, 'looks'), INDEX = path.join(DATA, 'looks.json');
+fs.mkdirSync(FILES, { recursive: true });
+let looks = fs.existsSync(INDEX) ? JSON.parse(fs.readFileSync(INDEX, 'utf8')) : [];
+const save = next => {   // written aside then swapped in, so a crash can't leave half a file
+  fs.writeFileSync(INDEX + '.tmp', JSON.stringify(next, null, 2)); fs.renameSync(INDEX + '.tmp', INDEX); looks = next;
+};
+const file = (id, ext) => path.join(FILES, id + ext);
+const find = id => looks.find(l => l.id === id);
+
+/* ---------------- uploaded pages are locked down ---------------- */
+// The sandbox gives each one an origin of its own, so it can't reach the site, its cookies or /admin, even when opened
+// directly. It may load libraries from these CDNs and nothing else, so what was approved is what people see.
+const CDNS = ['cdn.jsdelivr.net', 'cdnjs.cloudflare.com', 'unpkg.com', 'fonts.googleapis.com', 'fonts.gstatic.com'];
+const cdn = CDNS.map(h => 'https://' + h).join(' ');
+const PAGE_CSP = [
+  "default-src 'none'", `script-src 'unsafe-inline' 'unsafe-eval' blob: data: ${cdn}`, `style-src 'unsafe-inline' ${cdn}`,
+  `img-src data: blob: ${cdn}`, `font-src data: ${cdn}`, 'media-src data: blob:', `connect-src data: blob: ${cdn}`,
+  'worker-src blob: data:', "form-action 'none'", "base-uri 'none'",
+].join('; ');
+const LOOK_CSP = PAGE_CSP + "; frame-ancestors 'self'; sandbox allow-scripts";
+
+// web addresses in the file that the rules above will block, to point out to the admin
+function otherHosts(html) {
+  const hosts = new Set();
+  for (const m of html.matchAll(/(?:https?:|wss?:)?\/\/([a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,})(?=[/:"'`?#\s)])/gi)) if (/^(https?|wss?):/i.test(m[0])) hosts.add(m[1].toLowerCase());
+  return [...hosts].filter(h => !CDNS.includes(h) && h !== 'www.w3.org').slice(0, 20);
+}
+
+/* ---------------- small http helpers ---------------- */
+class Oops extends Error { constructor(status, message) { super(message); this.status = status; } }
+const SAFE = { 'x-content-type-options': 'nosniff', 'referrer-policy': 'strict-origin-when-cross-origin' };
+const send = (res, status, body, headers = {}) => { res.writeHead(status, { ...SAFE, ...headers }); res.end(body); };
+const json = (res, status, data, headers) => send(res, status, JSON.stringify(data), { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers });
+// Railway's proxy sets x-real-ip; anywhere else that header can't be trusted
+const ipOf = req => (ON_RAILWAY && req.headers['x-real-ip']) || req.socket.remoteAddress || '?';
+async function body(req, limit) {
+  if (!/^application\/json/.test(req.headers['content-type'] || '')) throw new Oops(415, 'Send JSON.');
+  const parts = []; let n = 0;
+  if (+req.headers['content-length'] > limit) throw new Oops(413, 'That file is too big.');
+  for await (const p of req) { if ((n += p.length) > limit) throw new Oops(413, 'That file is too big.'); parts.push(p); }
+  try { const v = JSON.parse(Buffer.concat(parts).toString('utf8')); if (v && typeof v === 'object') return v; } catch {}
+  throw new Oops(400, 'That request couldn’t be read.');
+}
+function sameOrigin(req) {   // changes only ever come from our own pages
+  const o = req.headers.origin; if (!o) return;
+  let host = ''; try { host = new URL(o).host; } catch {}
+  if (host !== req.headers.host) throw new Oops(403, 'That request came from another site.');
+}
+function limiter(max, ms) {
+  const seen = new Map();
+  setInterval(() => { const now = Date.now(); for (const [k, v] of seen) if (v.until < now) seen.delete(k); }, 60_000).unref();
+  const get = k => { const v = seen.get(k); return v && v.until > Date.now() ? v : { n: 0, until: Date.now() + ms }; };
+  return { full: k => get(k).n >= max, add: k => { const v = get(k); v.n++; seen.set(k, v); }, clear: k => seen.delete(k) };
+}
+const text = (v, max, what) => {
+  const s = typeof v === 'string' ? v.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, ' ').replace(/\s+/g, ' ').trim() : '';
+  if (!s) throw new Oops(400, `Add ${what}.`);
+  if (s.length > max) throw new Oops(400, `Keep ${what} under ${max} characters.`);
+  return s;
+};
+
+/* ---------------- the site's own files, compressed once ---------------- */
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };
+const asset = f => {
+  const raw = fs.readFileSync(path.join(ROOT, f));
+  return { raw, gz: zlib.gzipSync(raw), tag: '"' + crypto.createHash('sha256').update(raw).digest('base64url').slice(0, 20) + '"', type: TYPES[path.extname(f)] };
+};
+const ASSETS = {
+  '/': asset('public/index.html'), '/starter.html': asset('public/starter.html'),
+  '/community.js': asset('public/community.js'), '/community.css': asset('public/community.css'),
+  '/admin': asset('admin/admin.html'), '/admin/admin.js': asset('admin/admin.js'), '/admin/admin.css': asset('admin/admin.css'),
+};
+const ADMIN_CSP = "default-src 'none'; script-src 'self'; style-src 'self' https://cdn.jsdelivr.net; font-src https://cdn.jsdelivr.net; img-src 'self'; connect-src 'self'; frame-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'";
+function serve(req, res, p) {
+  const a = ASSETS[p], h = { 'content-type': a.type, 'cache-control': 'no-cache', etag: a.tag, vary: 'accept-encoding', 'x-frame-options': 'SAMEORIGIN' };
+  if (p.startsWith('/admin')) h['content-security-policy'] = ADMIN_CSP;
+  if (req.headers['if-none-match'] === a.tag) return send(res, 304, null, h);
+  const gz = /\bgzip\b/.test(req.headers['accept-encoding'] || '');
+  send(res, 200, gz ? a.gz : a.raw, gz ? { ...h, 'content-encoding': 'gzip' } : h);
+}
+
+/* ---------------- admin sign-in: a signed cookie, good for 12 hours ---------------- */
+const KEY = crypto.createHash('sha256').update('cm-session:' + PASSWORD + ':' + (env.SESSION_SECRET || '')).digest();   // changing the password signs everyone out
+const sign = s => crypto.createHmac('sha256', KEY).update(s).digest('base64url');
+const same = (a, b) => crypto.timingSafeEqual(crypto.createHash('sha256').update(a).digest(), crypto.createHash('sha256').update(b).digest());
+const cookie = (req, value, age) => `cm_admin=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${age}` + (ON_RAILWAY || req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '');
+function isAdmin(req) {
+  const m = /(?:^|;\s*)cm_admin=(\d+)\.([\w-]+)/.exec(req.headers.cookie || '');
+  return !!(PASSWORD && m && +m[1] > Date.now() && same(sign(m[1]), m[2]));
+}
+const tries = limiter(8, 15 * 60_000), uploads = limiter(10, 60 * 60_000);
+
+const pageOf = (res, id) => send(res, 200, fs.readFileSync(file(id, '.html')), { 'content-type': TYPES['.html'], 'content-security-policy': LOOK_CSP, 'cache-control': 'no-store' });
+const thumbOf = (res, l) => l.thumb ? send(res, 200, fs.readFileSync(file(l.id, '.jpg')), { 'content-type': 'image/jpeg', 'cache-control': 'no-cache' }) : send(res, 404, 'No picture');
+
+/* ---------------- routes ---------------- */
+async function route(req, res) {
+  const { pathname } = new URL(req.url, 'http://x'), p = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
+  const GET = req.method === 'GET' || req.method === 'HEAD'; let m;
+
+  if (GET) {
+    if (Object.hasOwn(ASSETS, p)) return serve(req, res, p);
+    if (p === '/health') return json(res, 200, { ok: true });
+    if (p === '/api/config') return json(res, 200, { maxBytes: MAX_HTML, previewCsp: PAGE_CSP });
+    if (p === '/api/variants') return json(res, 200, looks.filter(l => l.status === 'live').sort((a, b) => a.decided < b.decided ? -1 : 1).map(({ id, title, author, thumb }) => ({ id, title, author, thumb })));
+    if ((m = /^\/(v|t)\/([\w-]{12})$/.exec(p))) {
+      const l = find(m[2]); if (!l || l.status !== 'live') throw new Oops(404, 'That look isn’t here.');
+      return m[1] === 'v' ? pageOf(res, l.id) : thumbOf(res, l);
+    }
+    if (p === '/api/admin/looks') {
+      if (!PASSWORD) return json(res, 503, { error: 'Set ADMIN_PASSWORD in the service’s variables, then redeploy.', setup: true });
+      if (!isAdmin(req)) throw new Oops(401, 'Sign in first.');
+      return json(res, 200, { looks: [...looks].reverse(), ephemeral: EPHEMERAL });
+    }
+    if ((m = /^\/admin\/(look|thumb)\/([\w-]{12})$/.exec(p))) {
+      if (!isAdmin(req)) throw new Oops(401, 'Sign in first.');
+      const l = find(m[2]); if (!l) throw new Oops(404, 'That look isn’t here.');
+      return m[1] === 'look' ? pageOf(res, l.id) : thumbOf(res, l);
+    }
+    throw new Oops(404, 'Not found');
+  }
+
+  sameOrigin(req);
+  const ip = ipOf(req);
+  if (req.method === 'POST' && p === '/api/variants') {
+    if (uploads.full(ip)) throw new Oops(429, 'That’s a lot of uploads. Try again in an hour.');
+    const waiting = looks.filter(l => l.status === 'waiting');
+    if (waiting.length >= MAX_WAITING || waiting.reduce((s, l) => s + l.size, 0) > MAX_WAITING_BYTES) throw new Oops(503, 'There’s a queue of looks waiting for approval. Try again later.');
+    const b = await body(req, MAX_BODY);
+    const title = text(b.title, 40, 'a name for your look'), author = text(b.author, 60, 'your name');
+    if (typeof b.html !== 'string' || !/<(!doctype html|html|body|script|canvas|svg)\b/i.test(b.html)) throw new Oops(400, 'That doesn’t look like an HTML page.');
+    const size = Buffer.byteLength(b.html);
+    if (size > MAX_HTML) throw new Oops(413, 'That file is too big.');
+    const t = /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(typeof b.thumb === 'string' ? b.thumb : ''), pic = t && Buffer.from(t[1], 'base64');
+    const thumb = !!pic && pic.length < MAX_THUMB && pic[0] === 0xff && pic[1] === 0xd8 && pic[2] === 0xff;
+    const id = crypto.randomBytes(9).toString('base64url');
+    fs.writeFileSync(file(id, '.html'), b.html); if (thumb) fs.writeFileSync(file(id, '.jpg'), pic);
+    save([...looks, { id, title, author, status: 'waiting', size, thumb, hosts: otherHosts(b.html), sent: new Date().toISOString(), decided: null }]);
+    uploads.add(ip);
+    return json(res, 201, { ok: true });
+  }
+  if (req.method === 'POST' && p === '/api/admin/login') {
+    if (!PASSWORD) throw new Oops(503, 'Set ADMIN_PASSWORD in the service’s variables, then redeploy.');
+    if (tries.full(ip)) throw new Oops(429, 'Too many tries. Wait 15 minutes.');
+    const { password } = await body(req, 10_000);
+    if (typeof password !== 'string' || !same(password, PASSWORD)) { tries.add(ip); throw new Oops(401, 'That password isn’t right.'); }
+    tries.clear(ip); const until = String(Date.now() + 12 * 3600_000);
+    return json(res, 200, { ok: true }, { 'set-cookie': cookie(req, until + '.' + sign(until), 12 * 3600) });
+  }
+  if (req.method === 'POST' && p === '/api/admin/logout') return json(res, 200, { ok: true }, { 'set-cookie': cookie(req, '', 0) });
+  if ((m = /^\/api\/admin\/looks\/([\w-]{12})$/.exec(p))) {
+    if (!isAdmin(req)) throw new Oops(401, 'Sign in first.');
+    if (!find(m[1])) throw new Oops(404, 'That look isn’t here any more.');
+    if (req.method === 'DELETE') {
+      save(looks.filter(l => l.id !== m[1]));
+      for (const ext of ['.html', '.jpg']) fs.rmSync(file(m[1], ext), { force: true });
+      return json(res, 200, { ok: true });
+    }
+    if (req.method === 'PATCH') {
+      const b = await body(req, 10_000), set = {};
+      if ('title' in b) set.title = text(b.title, 40, 'a name');
+      if ('author' in b) set.author = text(b.author, 60, 'a credit');
+      if ('status' in b) { if (!['live', 'rejected'].includes(b.status)) throw new Oops(400, 'Unknown status.'); set.status = b.status; set.decided = new Date().toISOString(); }
+      if (!find(m[1])) throw new Oops(404, 'That look isn’t here any more.');
+      save(looks.map(l => l.id === m[1] ? { ...l, ...set } : l));
+      return json(res, 200, { ok: true });
+    }
+  }
+  throw new Oops(404, 'Not found');
+}
+
+const server = http.createServer((req, res) => route(req, res).catch(err => {
+  if (!err.status) console.error(err);
+  if (res.headersSent) return res.destroy();
+  const status = err.status || 500;
+  json(res, status, { error: err.status ? err.message : 'Something went wrong on our side. Try again in a minute.' }, status === 413 ? { connection: 'close' } : {});
+}));
+server.listen(env.PORT || 3000, () => {
+  console.log(`Critical Mischief on port ${server.address().port}, uploads in ${DATA}`);
+  if (!PASSWORD) console.warn('ADMIN_PASSWORD is not set: /admin is switched off and nothing can be approved.');
+  if (EPHEMERAL) console.warn('No Railway volume is attached: uploads will be LOST on the next deploy. Attach one to this service.');
+});
+process.on('SIGTERM', () => { server.close(() => process.exit(0)); server.closeIdleConnections(); setTimeout(() => process.exit(0), 5000).unref(); });

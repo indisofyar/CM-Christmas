@@ -1,0 +1,29 @@
+/* uploaded looks: a sandboxed page over the scene, under the site's own buttons */
+#lookFrame { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; z-index: 10; opacity: 0; transition: opacity .35s ease; background: #f8faf3; }
+#lookFrame.in { opacity: 1; }
+body.ss #lookFrame { pointer-events: none; }
+#nextBtn { position: fixed; right: 22px; bottom: 22px; z-index: 20; display: none; font: 500 13px/1 Figtree, "Helvetica Neue", Helvetica, Arial, sans-serif; padding: 11px 16px; border-radius: 999px; cursor: pointer; }
+body.community #nextBtn { display: block; }
+body.menu-open #nextBtn, body.ss #nextBtn { opacity: 0; pointer-events: none; }
+/* we can't know an uploaded look's background colour, so the buttons carry their own */
+body.community:not(.menu-open) :is(#myoBtn, #ssBtn, #menuBtn, #nextBtn) { background: rgba(255,255,255,.92); color: #111; border: 1px solid rgba(0,0,0,.14); }
+body.community:not(.menu-open) :is(#myoBtn, #ssBtn, #menuBtn, #nextBtn):hover { background: #fff; }
+#nextBtn:focus-visible { outline: 2px solid #111; outline-offset: 3px; }
+body.community #credit:not(:empty) { bottom: 22px; padding: 11px 14px; border-radius: 999px; background: rgba(255,255,255,.92); color: #111; opacity: 1; max-width: calc(50vw - 110px); box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+body.community.menu-open #credit { opacity: 0 !important; }
+@media (max-width: 560px) { body.community #credit:not(:empty) { left: 16px; bottom: 70px; max-width: calc(100vw - 32px); } #nextBtn { right: 16px; } body.community #myoBtn { left: 16px; transform: none; } }
+
+#myoPanel [hidden] { display: none; }
+#myoPanel h2:focus { outline: none; }
+#myoPanel .myoErr { margin: 12px 0 0; color: #a3200d; font-size: 13px; }
+#myoPanel .myoNote { margin: 8px 0 0; font-size: 12.5px; }
+#myoPreview { position: relative; margin-top: 12px; aspect-ratio: 16 / 10; overflow: hidden; border-radius: 10px; background: #e7e9e0; }
+#myoPreview iframe { position: absolute; left: 0; top: 0; width: 1280px; height: 800px; border: 0; transform-origin: 0 0; }
+#myoForm label { display: block; margin-top: 12px; font-size: 12.5px; color: #555; }
+#myoForm input { display: block; width: 100%; box-sizing: border-box; margin-top: 4px; padding: 10px 12px; border: 1px solid rgba(0,0,0,.25); border-radius: 10px; background: #fff; color: #151515; font: 16px/1.2 Figtree, "Helvetica Neue", Helvetica, Arial, sans-serif; -webkit-user-select: text; user-select: text; }
+#myoForm input:focus-visible { outline: 2px solid #df552c; outline-offset: 1px; }
+.myoRow { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.myoRow button { font: 600 13px/1 Figtree, "Helvetica Neue", Helvetica, Arial, sans-serif; padding: 11px 16px; border-radius: 999px; border: 1px solid #151515; background: #151515; color: #fff; cursor: pointer; }
+.myoRow button.ghost { background: none; color: #151515; }
+.myoRow button:disabled { opacity: .55; cursor: default; }
+#myoPanel :is(button, a):focus-visible { outline: 2px solid #df552c; outline-offset: 2px; }
