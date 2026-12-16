@@ -9,6 +9,7 @@ button:hover { background: rgba(23,21,18,.07); }
 button.main { background: var(--red); border-color: var(--red); color: #fff; }
 button.main:hover { background: #9f3416; }
 button:disabled { opacity: .5; cursor: default; }
+#notify[aria-pressed="true"] { background: var(--ink); color: #fff; }
 :focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
 label { display: block; font-size: 13px; color: var(--soft); }
 input { display: block; width: 100%; margin-top: 4px; padding: 10px 12px; border: 1px solid #a8a498; border-radius: 10px; background: #fff; color: var(--ink); font-size: 16px; }

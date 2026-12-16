@@ -118,3 +118,49 @@ test('built-in looks saved without a credit get their default credit once; one c
   assert.equal(a.present, 'James Monaghan'); assert.equal(a.menorah, 'Someone Else'); assert.equal(a.fur, '');
   assert.equal(a.tinsel, 'James Monaghan');   // added fresh, with its credit
 });
+
+test('a new upload sends an encrypted, signed notification to each browser that turned them on', async () => {
+  const crypto = await import('node:crypto'), http = await import('node:http');
+  // a stand-in push service, and a stand-in browser's keys
+  const got = [], svc = http.createServer((req, res) => { const b = []; req.on('data', c => b.push(c)); req.on('end', () => { got.push({ path: req.url, h: req.headers, body: Buffer.concat(b) }); res.writeHead(req.url === '/gone' ? 410 : 201).end(); }); });
+  await new Promise(r => svc.listen(0, r));
+  const svcUrl = `http://localhost:${svc.address().port}`;
+  const ua = crypto.createECDH('prime256v1'), uaPub = ua.generateKeys(), auth = crypto.randomBytes(16);
+  const sub = endpoint => ({ subscription: { endpoint: svcUrl + endpoint, keys: { p256dh: uaPub.toString('base64url'), auth: auth.toString('base64url') } } });
+  const c = { cookie: (await call('POST', '/api/admin/login', { password: 'correct horse' })).headers.get('set-cookie').split(';')[0] };
+  assert.equal((await call('POST', '/api/admin/push', sub('/me'))).status, 401);
+  assert.equal((await call('POST', '/api/admin/push', { subscription: { endpoint: 'https://x.example/', keys: { p256dh: 'short', auth: 'x' } } }, c)).status, 400);
+  assert.equal((await call('POST', '/api/admin/push', sub('/me'), c)).status, 200);
+  assert.equal((await call('POST', '/api/admin/push', sub('/gone'), c)).status, 200);
+  const { key, count } = await (await call('GET', '/api/admin/push', null, c)).json();
+  assert.equal(count, 2);
+
+  assert.equal((await call('POST', '/api/variants', { ...look, title: 'Mince pie', author: 'Robin' })).status, 201);
+  for (let i = 0; i < 50 && got.length < 2; i++) await new Promise(r => setTimeout(r, 50));
+  const m = got.find(g => g.path === '/me');
+  assert.equal(m.h['content-encoding'], 'aes128gcm'); assert.equal(m.h.ttl, '86400');
+  // the signature checks out against the server's public key
+  const [, jwt, k] = /^vapid t=([\w-]+\.[\w-]+\.[\w-]+), k=([\w-]+)$/.exec(m.h.authorization);
+  assert.equal(k, key);
+  const [h64, c64, s64] = jwt.split('.'), raw = Buffer.from(key, 'base64url');
+  const pub = crypto.createPublicKey({ key: { kty: 'EC', crv: 'P-256', x: raw.subarray(1, 33).toString('base64url'), y: raw.subarray(33).toString('base64url') }, format: 'jwk' });
+  assert.ok(crypto.verify('sha256', Buffer.from(h64 + '.' + c64), { key: pub, dsaEncoding: 'ieee-p1363' }, Buffer.from(s64, 'base64url')));
+  assert.equal(JSON.parse(Buffer.from(c64, 'base64url')).aud, svcUrl);
+  // and the browser can read it (RFC 8291)
+  const b = m.body, salt = b.subarray(0, 16), idlen = b[20], as = b.subarray(21, 21 + idlen), ct = b.subarray(21 + idlen);
+  const hmac = (key, d) => crypto.createHmac('sha256', key).update(d).digest();
+  const ikm = hmac(hmac(auth, ua.computeSecret(as)), Buffer.concat([Buffer.from('WebPush: info\0'), uaPub, as, Buffer.from([1])]));
+  const prk = hmac(salt, ikm);
+  const d = crypto.createDecipheriv('aes-128-gcm', hmac(prk, Buffer.from('Content-Encoding: aes128gcm\0\x01')).subarray(0, 16), hmac(prk, Buffer.from('Content-Encoding: nonce\0\x01')).subarray(0, 12));
+  d.setAuthTag(ct.subarray(-16));
+  const plain = Buffer.concat([d.update(ct.subarray(0, -16)), d.final()]);
+  assert.equal(plain.at(-1), 2);
+  assert.deepEqual(JSON.parse(plain.subarray(0, -1)).body, 'Mince pie, by Robin');
+  // a browser the push service says is gone is dropped
+  for (let i = 0; i < 50; i++) { if ((await (await call('GET', '/api/admin/push', null, c)).json()).count === 1) break; await new Promise(r => setTimeout(r, 50)); }
+  assert.equal((await (await call('GET', '/api/admin/push', null, c)).json()).count, 1);
+  assert.equal((await call('GET', '/admin/sw.js')).headers.get('service-worker-allowed'), '/admin');
+  assert.equal((await call('DELETE', '/api/admin/push', { endpoint: svcUrl + '/me' }, c)).status, 200);
+  assert.equal((await (await call('GET', '/api/admin/push', null, c)).json()).count, 0);
+  svc.close();
+});

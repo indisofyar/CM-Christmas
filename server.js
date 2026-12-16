@@ -67,6 +67,62 @@ const lastPos = list => Math.max(-1, ...list.map(l => l.pos ?? -1));
 }
 const pics = l => l.builtin ? { thumb: `/thumbs/${l.builtin}.webp`, thumbPortrait: `/thumbs/${l.builtin}-portrait.webp` } : { thumb: l.thumb ? '/t/' + l.id : '' };
 
+/* ---------------- Chrome notifications for the admin when a new look is uploaded (Web Push, RFC 8291 and 8292) ---------------- */
+// The server's own signing key (VAPID) is made on first start and kept in DATA, with each browser the admin turned
+// notifications on in. A push service only passes the message on: it's encrypted for that browser alone.
+const PUSH = path.join(DATA, 'push.json');
+const b64u = b => Buffer.from(b).toString('base64url');
+let push = fs.existsSync(PUSH) ? JSON.parse(fs.readFileSync(PUSH, 'utf8')) : null;
+if (!push?.vapid) {
+  const { privateKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  push = { vapid: privateKey.export({ format: 'jwk' }), subs: push?.subs || [] };
+}
+const savePush = () => { fs.writeFileSync(PUSH + '.tmp', JSON.stringify(push, null, 2)); fs.renameSync(PUSH + '.tmp', PUSH); };
+if (!fs.existsSync(PUSH)) savePush();
+const VAPID_KEY = crypto.createPrivateKey({ key: push.vapid, format: 'jwk' });
+const VAPID_PUBLIC = b64u(Buffer.concat([Buffer.from([4]), Buffer.from(push.vapid.x, 'base64url'), Buffer.from(push.vapid.y, 'base64url')]));
+const hmac = (key, data) => crypto.createHmac('sha256', key).update(data).digest();
+// the message, encrypted for one browser (aes128gcm)
+function sealPush(sub, text) {
+  const ua = Buffer.from(sub.keys.p256dh, 'base64url'), auth = Buffer.from(sub.keys.auth, 'base64url');
+  const ecdh = crypto.createECDH('prime256v1'), as = ecdh.generateKeys(), secret = ecdh.computeSecret(ua);
+  const ikm = hmac(hmac(auth, secret), Buffer.concat([Buffer.from('WebPush: info\0'), ua, as, Buffer.from([1])]));
+  const salt = crypto.randomBytes(16), prk = hmac(salt, ikm);
+  const cek = hmac(prk, Buffer.from('Content-Encoding: aes128gcm\0\x01')).subarray(0, 16);
+  const nonce = hmac(prk, Buffer.from('Content-Encoding: nonce\0\x01')).subarray(0, 12);
+  const c = crypto.createCipheriv('aes-128-gcm', cek, nonce);
+  const body = Buffer.concat([c.update(Buffer.concat([Buffer.from(text), Buffer.from([2])])), c.final(), c.getAuthTag()]);
+  const head = Buffer.alloc(21); salt.copy(head); head.writeUInt32BE(4096, 16); head[20] = as.length;
+  return Buffer.concat([head, as, body]);
+}
+// proof to the push service that the message comes from this server
+function vapidAuth(endpoint, site) {
+  const head = b64u(JSON.stringify({ typ: 'JWT', alg: 'ES256' }));
+  const claims = b64u(JSON.stringify({ aud: new URL(endpoint).origin, exp: Math.floor(Date.now() / 1000) + 12 * 3600, sub: site }));
+  const sig = crypto.sign('sha256', Buffer.from(head + '.' + claims), { key: VAPID_KEY, dsaEncoding: 'ieee-p1363' });
+  return `vapid t=${head}.${claims}.${b64u(sig)}, k=${VAPID_PUBLIC}`;
+}
+async function notify(message) {
+  const gone = [];
+  await Promise.all(push.subs.map(async sub => {
+    try {
+      const r = await fetch(sub.endpoint, { method: 'POST', body: sealPush(sub, JSON.stringify(message)), signal: AbortSignal.timeout(10_000), headers: {
+        'content-encoding': 'aes128gcm', 'content-type': 'application/octet-stream', ttl: '86400', urgency: 'high', authorization: vapidAuth(sub.endpoint, sub.site) } });
+      if (r.status === 404 || r.status === 410) gone.push(sub.endpoint);   // that browser turned notifications off, or was reset
+      else if (!r.ok) console.warn('push: %s answered %d %s', new URL(sub.endpoint).host, r.status, (await r.text()).slice(0, 200));
+    } catch (err) { console.warn('push: couldn’t reach %s: %s', new URL(sub.endpoint).host, err.message); }
+  }));
+  if (gone.length) { push.subs = push.subs.filter(s => !gone.includes(s.endpoint)); savePush(); }
+}
+// a browser's subscription, as PushSubscription.toJSON() gives it
+function pushSub(b, req) {
+  const s = b && b.subscription, k = s && s.keys;
+  let u; try { u = new URL(s.endpoint); } catch { throw new Oops(400, 'That isn’t a push subscription.'); }
+  if (!(u.protocol === 'https:' || (!ON_RAILWAY && u.protocol === 'http:' && u.hostname === 'localhost')) || !/^[\w-]{80,100}$/.test(k?.p256dh || '') || !/^[\w-]{20,24}$/.test(k?.auth || '') || s.endpoint.length > 1000) throw new Oops(400, 'That isn’t a push subscription.');
+  const host = req.headers['x-forwarded-host'] || req.headers.host || 'localhost';
+  return { endpoint: s.endpoint, keys: { p256dh: k.p256dh, auth: k.auth }, site: `https://${host.replace(/:\d+$/, '')}`, added: new Date().toISOString() };
+}
+
 /* ---------------- uploaded pages are locked down ---------------- */
 // The sandbox gives each one an origin of its own, so it can't reach the site, its cookies or /admin, even when opened
 // directly. It may load libraries from these CDNs and nothing else, so what was approved is what people see.
@@ -193,7 +249,7 @@ const asset = f => {
 const ASSETS = {
   '/': asset('public/index.html'), '/starter.html': asset('public/starter.html'),
   '/community.js': asset('public/community.js'), '/community.css': asset('public/community.css'),
-  '/admin': asset('admin/admin.html'), '/admin/admin.js': asset('admin/admin.js'), '/admin/admin.css': asset('admin/admin.css'),
+  '/admin': asset('admin/admin.html'), '/admin/admin.js': asset('admin/admin.js'), '/admin/admin.css': asset('admin/admin.css'), '/admin/sw.js': asset('admin/sw.js'),
   '/favicon.ico': asset('public/icons/favicon.ico'), '/favicon.svg': asset('public/icons/favicon.svg'), '/apple-touch-icon.png': asset('public/icons/apple-touch-icon.png'),
 };
 for (const f of fs.readdirSync(path.join(ROOT, 'public/thumbs'))) if (f.endsWith('.webp')) ASSETS['/thumbs/' + f] = asset('public/thumbs/' + f);
@@ -201,6 +257,7 @@ const ADMIN_CSP = "default-src 'none'; script-src 'self'; style-src 'self' https
 function serve(req, res, p) {
   const a = ASSETS[p], h = { 'content-type': a.type, 'cache-control': 'no-cache', etag: a.tag, vary: 'accept-encoding', 'x-frame-options': 'SAMEORIGIN' };
   if (p.startsWith('/admin')) h['content-security-policy'] = ADMIN_CSP;
+  if (p === '/admin/sw.js') h['service-worker-allowed'] = '/admin';   // it looks after /admin itself, not just /admin/…
   if (req.headers['if-none-match'] === a.tag) return send(res, 304, null, h);
   const gz = a.gz && /\bgzip\b/.test(req.headers['accept-encoding'] || '');
   send(res, 200, gz ? a.gz : a.raw, gz ? { ...h, 'content-encoding': 'gzip' } : h);
@@ -244,6 +301,10 @@ async function route(req, res) {
       if (!isAdmin(req)) throw new Oops(401, 'Sign in first.');
       return json(res, 200, { looks: [...looks].reverse().map(l => ({ ...l, ...pics(l) })), ephemeral: EPHEMERAL });
     }
+    if (p === '/api/admin/push') {
+      if (!isAdmin(req)) throw new Oops(401, 'Sign in first.');
+      return json(res, 200, { key: VAPID_PUBLIC, count: push.subs.length });
+    }
     if ((m = /^\/admin\/(look|thumb)\/([\w-]{12})$/.exec(p))) {
       if (!isAdmin(req)) throw new Oops(401, 'Sign in first.');
       const l = find(m[2]); if (!l || l.builtin) throw new Oops(404, 'That look isn’t here.');
@@ -267,6 +328,7 @@ async function route(req, res) {
     fs.writeFileSync(file(id, '.html'), b.html); if (thumb) fs.writeFileSync(file(id, '.jpg'), pic);
     save([...looks, { id, title, author, status: 'waiting', size, thumb, hosts: otherHosts(b.html), ends: endsItself(b.html), sent: new Date().toISOString(), decided: null }]);
     uploads.add(ip);
+    notify({ title: 'New look to approve', body: `${title}, by ${author}`, url: '/admin', tag: id }).catch(() => {});
     return json(res, 201, { ok: true });
   }
   if (req.method === 'POST' && p === '/api/admin/login') {
@@ -276,6 +338,23 @@ async function route(req, res) {
     if (typeof password !== 'string' || !same(password, PASSWORD)) { tries.add(ip); throw new Oops(401, 'That password isn’t right.'); }
     tries.clear(ip); const until = String(Date.now() + 12 * 3600_000);
     return json(res, 200, { ok: true }, { 'set-cookie': cookie(req, until + '.' + sign(until), 12 * 3600) });
+  }
+  // turn notifications on or off for one browser, or send it a test
+  if (p === '/api/admin/push' || p === '/api/admin/push/test') {
+    if (!isAdmin(req)) throw new Oops(401, 'Sign in first.');
+    const b = await body(req, 10_000);
+    if (p.endsWith('/test') && req.method === 'POST') {
+      const sub = push.subs.find(s => s.endpoint === b.endpoint); if (!sub) throw new Oops(404, 'Notifications aren’t on in this browser.');
+      await notify({ title: 'Notifications are on', body: 'You’ll hear here when someone sends in a new look.', url: '/admin', tag: 'test' });
+      return json(res, 200, { ok: true });
+    }
+    if (req.method === 'POST') {
+      const sub = pushSub(b, req);
+      if (push.subs.length >= 20 && !push.subs.some(s => s.endpoint === sub.endpoint)) throw new Oops(400, 'Notifications are on in too many browsers. Turn some off first.');
+      push.subs = [...push.subs.filter(s => s.endpoint !== sub.endpoint), sub]; savePush();
+      return json(res, 200, { ok: true });
+    }
+    if (req.method === 'DELETE') { push.subs = push.subs.filter(s => s.endpoint !== b.endpoint); savePush(); return json(res, 200, { ok: true }); }
   }
   if (req.method === 'POST' && p === '/api/admin/logout') return json(res, 200, { ok: true }, { 'set-cookie': cookie(req, '', 0) });
   if (req.method === 'PUT' && p === '/api/admin/order') {   // the live looks, in the order they should appear

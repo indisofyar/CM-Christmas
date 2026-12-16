@@ -14,6 +14,7 @@ async function api(method, url, data) {
 async function load() {
   try {
     const out = await api('GET', '/api/admin/looks');
+    if ($('app').hidden) pushState().catch(() => {});
     looks = out.looks; tab ??= looks.some(l => l.status === 'waiting') ? 'waiting' : 'live'; $('warn').hidden = !out.ephemeral; $('login').hidden = true; $('app').hidden = false; $('err').textContent = ''; draw();
   } catch (err) {
     if (err.status === 401) return;
@@ -76,6 +77,43 @@ $('file').onchange = async () => {
   act(async () => { await api('PATCH', url(), { html }); });
 };
 $('remove').onclick = () => { if (confirm(`Delete “${open.title}” for good? This can’t be undone.`)) act(() => api('DELETE', url())); };
+// a Chrome notification when someone sends in a new look, even with this page closed (one browser at a time;
+// turn it on in each browser you want them in)
+const canPush = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+let worker = null;
+async function pushState() {
+  if (!canPush) return null;
+  worker ??= await navigator.serviceWorker.register('/admin/sw.js', { scope: '/admin' });
+  const sub = Notification.permission === 'granted' ? await worker.pushManager.getSubscription() : null;
+  if (sub) await api('POST', '/api/admin/push', { subscription: sub.toJSON() }).catch(() => {});   // the server keeps it, even if it was reset
+  $('notify').hidden = false; $('notify').textContent = sub ? 'Notifications on' : 'Turn on notifications';
+  $('notify').setAttribute('aria-pressed', !!sub); $('testPush').hidden = !sub;
+  return sub;
+}
+$('notify').onclick = async () => {
+  $('err').textContent = '';
+  try {
+    const sub = await pushState();
+    if (sub) {
+      if (!confirm('Stop notifications about new looks in this browser?')) return;
+      await api('DELETE', '/api/admin/push', { endpoint: sub.endpoint }); await sub.unsubscribe();
+    } else {
+      if (await Notification.requestPermission() !== 'granted') throw new Error('Notifications are blocked for this site. Allow them in the browser’s site settings (the icon left of the address), then try again.');
+      const { key } = await api('GET', '/api/admin/push');
+      const raw = Uint8Array.from(atob(key.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+      const s = await worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: raw }).catch(() => {
+        throw new Error('This browser couldn’t turn notifications on. Incognito and private windows can’t get them: try a normal window.');
+      });
+      await api('POST', '/api/admin/push', { subscription: s.toJSON() });
+    }
+  } catch (err) { $('err').textContent = err.message; }
+  pushState().catch(() => {});
+};
+$('testPush').onclick = async () => {
+  $('err').textContent = '';
+  try { const sub = await pushState(); if (sub) await api('POST', '/api/admin/push/test', { endpoint: sub.endpoint }); } catch (err) { $('err').textContent = err.message; }
+};
+if (canPush) navigator.serviceWorker.addEventListener('message', e => { if (e.data?.cm === 'reload') load(); });   // a notification was clicked
 $('login').onsubmit = async e => {
   e.preventDefault(); $('loginErr').textContent = '';
   try { await api('POST', '/api/admin/login', { password: $('password').value }); $('password').value = ''; await load(); }

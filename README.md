@@ -44,6 +44,16 @@ the list on its next start. `/?look=fir` opens the site on a given look.
 - To fix an upload, open it at `/admin` and use Replace file. Its name, credit, picture and place stay the same.
 - Limits: 6 MB a file, 10 uploads an hour per visitor, 100 waiting for approval at once.
 
+## Notifications about new looks
+
+At `/admin`, **Turn on notifications** makes the browser show a notification whenever someone sends in a new look,
+even with the admin page closed (as long as the browser is running). Clicking it opens `/admin`. Turn it on in each
+browser you want them in; **Send a test** checks it works. It doesn't work in incognito windows. On an iPhone, add
+`/admin` to the Home Screen first, and turn it on from there.
+
+It uses Web Push: the server makes its own signing key on first start and keeps it, with the browsers that turned
+notifications on, in `push.json` on the volume. There's nothing to set up.
+
 ## Files
 
 - `server.js`: the whole server
