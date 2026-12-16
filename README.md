@@ -42,7 +42,7 @@ the list on its next start. `/?look=fir` opens the site on a given look.
 - So uploads fit in with the built-in looks, the server adds a small script to each page as it serves it (`bridge` in
   `server.js`). It tells the site whether the look is dark or light, so the menu, Screensaver, Make your own and the credit
   take the right colour, and passes on the arrow keys. It also gives the look `CriticalMischief.next()`: like clicking
-  the logo in the built-in looks, it moves on. Looks that never call it get a Next look button.
+  the logo in the built-in looks, it moves on. Looks that never call it can be left with the menu or the arrow keys.
 - In the Screensaver, a look can show itself off: if it sets `CriticalMischief.play = async cursor => { … }`, the
   bridge runs it and the site's pretend cursor follows `cursor.moveTo`, `press`, `release` and `click`, which send real
   pointer events inside the look (real input waits meanwhile). It ends by calling `CriticalMischief.next()`. Looks

@@ -5,15 +5,9 @@ const $ = id => document.getElementById(id);
 const config = fetch('/api/config').then(r => r.json());
 
 /* ---------------- approved looks join the set ---------------- */
-// An uploaded look is shown in a sandboxed frame, so clicks on its logo don't reach the site. Looks that move on by
-// themselves (they call CriticalMischief.next(), which the server adds to each page) need nothing more; the rest get a
-// Next look button, in the same outlined style as the site's other buttons.
-const nextBtn = document.createElement('button');
-nextBtn.id = 'nextBtn'; nextBtn.type = 'button'; nextBtn.textContent = 'Next look';
-document.body.append(nextBtn);
-nextBtn.addEventListener('click', e => { e.stopPropagation(); CM.next(); });
-nextBtn.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') e.stopPropagation(); });
-
+// An uploaded look is shown in a sandboxed frame, so clicks on its logo don't reach the site. Looks move on by
+// themselves by calling CriticalMischief.next() (the server adds it to each page); any look can also be left with the
+// menu or the arrow keys. (There's no Next look button: it sat over the looks' own pictures.)
 let frame = null;
 relayCameras(el => el === frame || el === preview);   // the look on screen, or the upload preview, may use the camera
 function showFrame(v) {
@@ -28,12 +22,11 @@ function showFrame(v) {
   });
   document.body.append(f);
   document.body.classList.add('community');
-  document.body.classList.toggle('needs-next', !v.ends);
 }
 function hideFrame() {
   if (!frame) return;
   const f = frame; frame = null;
-  CM.covered = false; document.body.classList.remove('community', 'needs-next');
+  CM.covered = false; document.body.classList.remove('community');
   f.classList.remove('in'); setTimeout(() => f.remove(), 380);
 }
 // what the look's page tells us: its colouring, the arrow keys it doesn't use, and when it's done

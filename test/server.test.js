@@ -40,7 +40,7 @@ test('an upload stays private until it is approved, and can be taken down', asyn
   assert.match(csp, /sandbox allow-scripts$/); assert.doesNotMatch(csp, /allow-same-origin|evil/);
   const served = await page.text();   // the look as uploaded, with the site's helper script added straight after the doctype
   assert.ok(served.startsWith('<!doctype html><script>')); assert.ok(served.endsWith(look.html.slice('<!doctype html>'.length)));
-  assert.equal(after.at(-1).ends, false);   // doesn't move on by itself: gets a Next look button
+  assert.equal(after.at(-1).ends, false);   // doesn't move on by itself
   // an admin can swap in a corrected file; the look keeps its name, credit and place
   const fixed = '<!doctype html><html><head></head><body><script>onclick = () => CriticalMischief.next()</script></body></html>';
   assert.equal((await call('PATCH', '/api/admin/looks/' + l.id, { html: fixed })).status, 401);

@@ -248,7 +248,7 @@ const withBridge = html => {   // straight after <head>, so it runs before the l
   const at = html.match(/<head(\s[^>]*)?>/i) || html.match(/<!doctype[^>]*>/i);
   return at ? html.slice(0, at.index + at[0].length) + BRIDGE + html.slice(at.index + at[0].length) : BRIDGE + html;
 };
-// does the look move on by itself (CriticalMischief.next())? If not, the site shows a Next look button with it
+// does the look move on by itself (CriticalMischief.next())? Shown at /api/variants
 const endsItself = html => /\b(CriticalMischief|ChristMass)\s*\??\.\s*next\b/.test(html);
 if (looks.some(l => !l.builtin && !('ends' in l))) save(looks.map(l => l.builtin || 'ends' in l ? l : { ...l, ends: fs.existsSync(file(l.id, '.html')) && endsItself(fs.readFileSync(file(l.id, '.html'), 'utf8')) }));
 
@@ -344,7 +344,7 @@ async function route(req, res) {
     if (p === '/health') return json(res, 200, { ok: true });
     if (p === '/api/config') return json(res, 200, { maxBytes: MAX_HTML, previewCsp: PAGE_CSP });
     // every look on the site, in order; plus the built-in ones that have been taken off, so the page can leave them out.
-    // ends: an uploaded look that moves on by itself, so it needs no Next look button
+    // ends: an uploaded look that moves on by itself
     if (p === '/api/variants') return json(res, 200, {
       looks: looks.filter(l => l.status === 'live').sort(byOrder).map(l => ({ id: l.id, title: l.title, author: l.author, ...(l.builtin ? { builtin: l.builtin } : { ends: !!l.ends }), ...pics(l) })),
       off: looks.filter(l => l.builtin && l.status !== 'live').map(l => l.builtin),

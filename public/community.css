@@ -2,25 +2,3 @@
 #lookFrame { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; z-index: 10; opacity: 0; transition: opacity .35s ease; background: #f8faf3; }
 #lookFrame.in { opacity: 1; }
 body.ss #lookFrame { pointer-events: none; }
-/* the Next look button matches Make your own and Screensaver: an outlined pill in the look's ink */
-#nextBtn { position: fixed; right: 22px; bottom: 22px; z-index: 20; display: none; font: 500 13px/1 Figtree, "Helvetica Neue", Helvetica, Arial, sans-serif; letter-spacing: .005em; padding: 11px 16px; border-radius: 999px; border: 1px solid var(--ink, #111); background: transparent; color: var(--ink, #111); cursor: pointer; transition: color .6s, border-color .6s, background-color .2s; }
-#nextBtn:hover { background: color-mix(in srgb, var(--ink, #111) 8%, transparent); }
-#nextBtn:focus-visible { outline: 2px solid var(--ink, #111); outline-offset: 3px; }
-body.community.needs-next #nextBtn { display: block; }
-body.menu-open #nextBtn, body.ss #nextBtn { opacity: 0; pointer-events: none; }
-@media (max-width: 560px) { #nextBtn { right: 16px; } }
-
-#myoPanel [hidden] { display: none; }
-#myoPanel h2:focus { outline: none; }
-#myoPanel .myoErr { margin: 12px 0 0; color: #a3200d; font-size: 13px; }
-#myoPanel .myoNote { margin: 8px 0 0; font-size: 12.5px; }
-#myoPreview { position: relative; margin-top: 12px; aspect-ratio: 16 / 10; overflow: hidden; border-radius: 10px; background: #e7e9e0; }
-#myoPreview iframe { position: absolute; left: 0; top: 0; width: 1280px; height: 800px; border: 0; transform-origin: 0 0; }
-#myoForm label { display: block; margin-top: 12px; font-size: 12.5px; color: #555; }
-#myoForm input { display: block; width: 100%; box-sizing: border-box; margin-top: 4px; padding: 10px 12px; border: 1px solid rgba(0,0,0,.25); border-radius: 10px; background: #fff; color: #151515; font: 16px/1.2 Figtree, "Helvetica Neue", Helvetica, Arial, sans-serif; -webkit-user-select: text; user-select: text; }
-#myoForm input:focus-visible { outline: 2px solid #df552c; outline-offset: 1px; }
-.myoRow { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
-.myoRow button { font: 600 13px/1 Figtree, "Helvetica Neue", Helvetica, Arial, sans-serif; padding: 11px 16px; border-radius: 999px; border: 1px solid #151515; background: #151515; color: #fff; cursor: pointer; }
-.myoRow button.ghost { background: none; color: #151515; }
-.myoRow button:disabled { opacity: .55; cursor: default; }
-#myoPanel :is(button, a):focus-visible { outline: 2px solid #df552c; outline-offset: 2px; }
