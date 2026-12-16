@@ -9,7 +9,7 @@
 <link rel="icon" href="/favicon.ico" sizes="48x48">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<meta name="description" content="A playful 3D Christmas toy built around the CM■. logo. Each click shakes the logo into a new festive look, such as fur you throw snowballs at, a fir tree you plug in, a present you tear open, Santa you feed mince pies, a gingerbread biscuit you bite, a cracker you pull, ice skating, a menorah and a reindeer on reins.">
+<meta name="description" content="A playful, festive 3D toy built around the CM■. logo. Each click shakes the logo into a new seasonal look, such as fur you throw snowballs at, a fir tree you plug in, a present you tear open, a gingerbread biscuit you bite, a cracker you pull, ice skating, a menorah and a reindeer on reins.">
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: #f8faf3; overscroll-behavior: none; }
   /* fixed stage on phones: no scrolling, no pull-to-refresh, no pinch or double-tap zoom */
@@ -1751,7 +1751,7 @@ let shake = null;
 // click a look to go to it.
 // switched off on the live site for now: build.py sets NAV_ON (python3 build.py nav)
 const NAV_ON = true;
-const LOOK_NAMES = { menorah: 'Menorah', black: 'Glass', fur: 'Snowball', fir: 'Christmas tree', santa: 'Santa', present: 'Present', tinsel: 'Tinsel', knit: 'Jumper', candy: 'Candy cane', ginger: 'Gingerbread', ice: 'Ice skating', cracker: 'Cracker', turkey: 'Turkey', reindeer: 'Reindeer', humbug: 'Bah, humbug' };
+const LOOK_NAMES = { menorah: 'Menorah', black: 'Glass', fur: 'Snowball', fir: 'Fir tree', santa: 'Santa', present: 'Present', tinsel: 'Tinsel', knit: 'Jumper', candy: 'Candy cane', ginger: 'Gingerbread', ice: 'Ice skating', cracker: 'Cracker', turkey: 'Turkey', reindeer: 'Reindeer', humbug: 'Bah, humbug' };
 const lookName = L => L.title || LOOK_NAMES[L.name] || L.name.replace(/(^|[-_ ])\w/g, s => s.toUpperCase()).replace(/[-_]/g, ' ');
 const menu = { open: false, built: false, ox: 0, oy: 0, vx: 0, vy: 0, drag: null, pool: [], pending: -1, raf: 0, last: 0 };
 // landscape tiles in 5 columns, or portrait tiles in 3 columns on a phone (or any tall window)
@@ -2647,7 +2647,7 @@ function swallow(c, x, y, s, rot) {   // a classic swallow, wearing a little San
   c.beginPath(); c.arc(76, -32, 6, 0, 7); c.fill(); c.stroke();
   c.restore();
 }
-function pudding(c, x, y, s) {   // a Christmas pudding with custard and a sprig of holly
+function pudding(c, x, y, s) {   // a pudding with custard and a sprig of holly
   c.save(); c.translate(x, y); c.scale(s, s); inkStyle(c, 6);
   c.beginPath(); c.arc(0, 10, 70, 0, 7); c.fillStyle = '#6b3a22'; c.fill(); c.stroke();
   c.fillStyle = '#2a1610'; for (let i = 0; i < 26; i++) { const a = rand(0, 6.28), r = Math.sqrt(Math.random()) * 58; c.beginPath(); c.arc(Math.cos(a) * r, 18 + Math.sin(a) * r * 0.8, rand(3, 6), 0, 7); c.fill(); }
@@ -3520,7 +3520,7 @@ function sparkle(wp) {
 /* ---------------- bah, humbug (by Ellie Bloomfield): the CM■. as a grumpy lump of coal in a snowstorm ----------------
    it leans away from the cursor, sulking; poke it and it shouts (scrawled words in red, dotted round the logo), a chunk
    breaks off, the snow is shaken off it and its cracks glow like hot embers; the fifth poke wears it down
-   ("FINE. MERRY. CHRISTMAS. HAPPY NOW?") and it shakes over to the next look */
+   ("FINE. SEASON’S. GREETINGS. HAPPY NOW?") and it shakes over to the next look */
 const HUM = { on: false, pokes: 0, g: 0, giveUp: -1, last: -1, sEyes: [], sBrows: [] };
 // real coal: an angular, fractured surface (cells of facets, each tilted its own way, at two sizes), dark cracks
 // between them, glossy and dull faces side by side and the odd glinting speck; worked out in 3D on the mark itself
@@ -3811,7 +3811,7 @@ function humbugPoke() {
   HUM.pokes++; HUM.g = 1;
   dropSnow();   // the snow that's settled on it is shaken off
   humbugBreak();
-  if (HUM.pokes >= HUM_GIVE_IN) { humSay('Fine. Merry. Christmas. Happy now?', true); HUM.giveUp = clock.elapsedTime; HUM_HEAT.value = 0.15; return; }
+  if (HUM.pokes >= HUM_GIVE_IN) { humSay('Fine. Season’s. Greetings. Happy now?', true); HUM.giveUp = clock.elapsedTime; HUM_HEAT.value = 0.15; return; }
   // a shuffled bag of lines, so none comes round twice in a row of pokes
   if (!HUM.bag || !HUM.bag.length) HUM.bag = shuffle(HUM_LINES.map((_, k) => k).filter(k => k !== HUM.last));
   const i = HUM.bag.pop(); HUM.last = i;
@@ -4624,7 +4624,7 @@ function fit() {
   if (typeof leadOn !== 'undefined' && leadOn) placeSocket();
 }
 addEventListener('resize', fit); fit();
-/* ---------------- plug-in looks: anyone can add a look with CriticalMischief.register({...}) (the old name, ChristMass.register, still works) ---------------- */
+/* ---------------- plug-in looks: anyone can add a look with CriticalMischief.register({...}) ---------------- */
 const PLUGIN_CTX = {
   THREE, scene, camera, renderer,
   inner,                                    // the whole mark (move / rotate / scale it for effects; reset it in exit)
@@ -4649,7 +4649,7 @@ const PLUGIN_CTX = {
   shake: () => burst(),                     // shake the mark and move to the next look
   get time() { return clock.elapsedTime; },
 };
-window.ChristMass = {
+window.CriticalMischief = {
   ctx: PLUGIN_CTX,
   register(look) {
     if (!look || !look.name) { console.error('CriticalMischief.register: a look needs at least a name'); return; }
@@ -4676,7 +4676,6 @@ window.ChristMass = {
   next() { goToLook((lookIdx + 1) % LOOKS.length); },
   covered: false,   // true while something opaque sits over the whole scene (an uploaded look, the upload preview): stops drawing it
 };
-window.CriticalMischief = window.ChristMass;   // the project's name now; the old one stays as an alias so older looks still plug in
 
 /* ---------------- the server's list of looks: which are on the site, in what order, with what names and credits.
    It covers the built-in looks and the approved uploads alike, and is changed at /admin. If it can't be reached, the
@@ -4711,8 +4710,8 @@ function arrange() {
   }
   if (typeof navSync === 'function') navSync();
 }
-window.ChristMass.catalog = fetch('/api/variants').then(r => r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status)));
-window.ChristMass.catalog.then(c => { CATALOG = c; arrange(); }, err => console.error('Could not load the list of looks', err));
+window.CriticalMischief.catalog = fetch('/api/variants').then(r => r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status)));
+window.CriticalMischief.catalog.then(c => { CATALOG = c; arrange(); }, err => console.error('Could not load the list of looks', err));
 
 applyLook(0);
 

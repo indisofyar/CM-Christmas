@@ -1,6 +1,6 @@
 # Critical Mischief
 
-The CM■. Christmas site. Visitors can upload their own looks, which go live once approved at `/admin`.
+The CM■. festive site: a 3D toy that shakes the logo into a new seasonal look with each click. Visitors can upload their own looks, which go live once approved at `/admin`.
 
 ## Run it locally
 
@@ -22,7 +22,7 @@ Keep the service at one replica: uploads are stored as files on the volume.
 
 ## The list of looks
 
-The server keeps one list of every look on the site: the ones built into the site (Glass, Snowball, Christmas tree and
+The server keeps one list of every look on the site: the ones built into the site (Glass, Snowball, Fir tree and
 the rest) and the approved uploads. At `/admin` you can rename any look, change its credit, move it earlier or later,
 and take it off the site or put it back. The site opens on the first look in the list.
 

@@ -63,7 +63,7 @@ test('the built-in looks are on the server: they can be renamed, moved and taken
   const set = (await call('POST', '/api/admin/login', { password: 'correct horse' })).headers.get('set-cookie'), c = { cookie: set.split(';')[0] };
   const list = async () => (await (await call('GET', '/api/variants')).json());
   const { looks } = await list();
-  assert.deepEqual(looks.slice(0, 3).map(l => [l.builtin, l.title]), [['black', 'Glass'], ['fur', 'Snowball'], ['fir', 'Christmas tree']]);
+  assert.deepEqual(looks.slice(0, 3).map(l => [l.builtin, l.title]), [['black', 'Glass'], ['fur', 'Snowball'], ['fir', 'Fir tree']]);
   assert.equal((await call('GET', looks[0].thumb)).headers.get('content-type'), 'image/webp');
   const glass = looks[0], tree = looks[2];
   assert.equal((await call('DELETE', '/api/admin/looks/' + glass.id, null, c)).status, 400);
@@ -72,7 +72,7 @@ test('the built-in looks are on the server: they can be renamed, moved and taken
   assert.equal((await call('PATCH', '/api/admin/looks/' + looks[1].id, { status: 'rejected' }, c)).status, 200);
   await stop(); await start();   // survives a restart, and isn't added a second time
   let now = await list();
-  assert.deepEqual(now.looks.slice(0, 2).map(l => l.title), ['Christmas tree', 'Orange glass']);
+  assert.deepEqual(now.looks.slice(0, 2).map(l => l.title), ['Fir tree', 'Orange glass']);
   assert.deepEqual(now.off, ['fur']); assert.equal(now.looks.filter(l => l.builtin).length, 14);
   assert.equal((await call('PATCH', '/api/admin/looks/' + looks[1].id, { status: 'live' }, c)).status, 200);
   now = await list(); assert.equal(now.looks.at(-1).builtin, 'fur'); assert.deepEqual(now.off, []);

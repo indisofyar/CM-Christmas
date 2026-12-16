@@ -31,7 +31,7 @@ const find = id => looks.find(l => l.id === id);
 // place in the set, and whether it's on the site at all. Each is added the first time the server sees its key, so a new
 // built-in look only needs a line here (and its pictures in public/thumbs). Credits are written without "By".
 const BUILTINS = [
-  ['black', 'Glass'], ['fur', 'Snowball'], ['fir', 'Christmas tree'], ['santa', 'Santa'], ['present', 'Present'],
+  ['black', 'Glass'], ['fur', 'Snowball'], ['fir', 'Fir tree'], ['santa', 'Santa'], ['present', 'Present'],
   ['tinsel', 'Tinsel'], ['knit', 'Jumper'], ['menorah', 'Menorah', 'Joshua Brain Jaffe'], ['candy', 'Candy cane'],
   ['ginger', 'Gingerbread'], ['ice', 'Ice skating', 'Nicholas Kidd'], ['cracker', 'Cracker'],
   ['turkey', 'Turkey', 'James Monaghan'], ['reindeer', 'Reindeer'], ['humbug', 'Bah, humbug', 'Ellie Bloomfield'],
