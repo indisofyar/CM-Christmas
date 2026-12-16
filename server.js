@@ -251,6 +251,23 @@ const withBridge = html => {   // straight after <head>, so it runs before the l
 // does the look move on by itself (CriticalMischief.next())? Shown at /api/variants
 const endsItself = html => /\b(CriticalMischief|ChristMass)\s*\??\.\s*next\b/.test(html);
 if (looks.some(l => !l.builtin && !('ends' in l))) save(looks.map(l => l.builtin || 'ends' in l ? l : { ...l, ends: fs.existsSync(file(l.id, '.html')) && endsItself(fs.readFileSync(file(l.id, '.html'), 'utf8')) }));
+// corrected files for uploaded looks, shipped with the site: fixes/<id>.html replaces that look's file once
+// (on the first start after it changes), as Replace file at /admin would. A newer Replace file wins until the fix changes.
+{
+  const DIR = path.join(ROOT, 'fixes'), DONE = path.join(DATA, 'fixes.json');
+  const done = fs.existsSync(DONE) ? JSON.parse(fs.readFileSync(DONE, 'utf8')) : {};
+  let changed = false;
+  for (const f of fs.existsSync(DIR) ? fs.readdirSync(DIR) : []) {
+    const id = f.replace(/\.html$/, ''), l = find(id);
+    if (!f.endsWith('.html') || !l || l.builtin) continue;
+    const html = fs.readFileSync(path.join(DIR, f), 'utf8'), sum = crypto.createHash('sha256').update(html).digest('hex');
+    if (done[id] === sum) continue;
+    fs.writeFileSync(file(id, '.html.tmp'), html); fs.renameSync(file(id, '.html.tmp'), file(id, '.html'));
+    save(looks.map(x => x.id === id ? { ...x, size: Buffer.byteLength(html), hosts: otherHosts(html), ends: endsItself(html) } : x));
+    done[id] = sum; changed = true; console.log('applied fix for', l.title);
+  }
+  if (changed) fs.writeFileSync(DONE, JSON.stringify(done, null, 2));
+}
 
 /* ---------------- small http helpers ---------------- */
 class Oops extends Error { constructor(status, message) { super(message); this.status = status; } }
