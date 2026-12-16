@@ -1,4 +1,5 @@
 // Uploaded looks (shown in a sandboxed frame) and the Make your own / upload panel.
+import { cameraShim, relayCameras } from '/camera.js';
 const CM = window.CriticalMischief;
 const $ = id => document.getElementById(id);
 const config = fetch('/api/config').then(r => r.json());
@@ -14,6 +15,7 @@ nextBtn.addEventListener('click', e => { e.stopPropagation(); CM.next(); });
 nextBtn.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') e.stopPropagation(); });
 
 let frame = null;
+relayCameras(el => el === frame || el === preview);   // the look on screen, or the upload preview, may use the camera
 function showFrame(v) {
   hideFrame();
   const f = frame = document.createElement('iframe');
@@ -104,7 +106,7 @@ function previewAgent() {
   });
 }
 function withAgent(source, csp) {
-  const add = `<meta http-equiv="Content-Security-Policy" content="${csp}"><script>(${previewAgent})()<\/script>`;
+  const add = `<meta http-equiv="Content-Security-Policy" content="${csp}"><script>(${previewAgent})();(${cameraShim})()<\/script>`;
   const at = source.match(/<head(\s[^>]*)?>/i) || source.match(/<!doctype[^>]*>/i);
   return at ? source.slice(0, at.index + at[0].length) + add + source.slice(at.index + at[0].length) : add + source;
 }

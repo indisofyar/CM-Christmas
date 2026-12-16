@@ -1,4 +1,6 @@
+import { relayCameras } from '/camera.js';
 const $ = id => document.getElementById(id);
+relayCameras(el => $('stage').contains(el));   // the look being previewed may use the camera
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
 const TABS = [['live', 'On the site', 'No looks are on the site.'], ['waiting', 'Waiting', 'Nothing is waiting for approval.'], ['rejected', 'Off the site', 'Nothing has been taken down or rejected.']];
 let looks = [], tab = null, open = null;

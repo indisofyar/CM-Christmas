@@ -6,6 +6,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
+import { cameraShim } from './public/camera.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const env = process.env;
@@ -196,7 +197,7 @@ function bridge() {
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') setTimeout(() => { if (!e.defaultPrevented) tell({ key: e.key }); });
   });
 }
-const BRIDGE = `<script>(${bridge})()</script>`;
+const BRIDGE = `<script>(${bridge})();(${cameraShim})()</script>`;   // and the camera, passed in by the site (public/camera.js)
 const withBridge = html => {   // straight after <head>, so it runs before the look's own code
   const at = html.match(/<head(\s[^>]*)?>/i) || html.match(/<!doctype[^>]*>/i);
   return at ? html.slice(0, at.index + at[0].length) + BRIDGE + html.slice(at.index + at[0].length) : BRIDGE + html;
@@ -253,7 +254,7 @@ const asset = f => {
 };
 const ASSETS = {
   '/': asset('public/index.html'), '/starter.html': asset('public/starter.html'),
-  '/community.js': asset('public/community.js'), '/community.css': asset('public/community.css'),
+  '/community.js': asset('public/community.js'), '/camera.js': asset('public/camera.js'), '/community.css': asset('public/community.css'),
   '/admin': asset('admin/admin.html'), '/admin/admin.js': asset('admin/admin.js'), '/admin/admin.css': asset('admin/admin.css'), '/admin/sw.js': asset('admin/sw.js'),
   '/favicon.ico': asset('public/icons/favicon.ico'), '/favicon.svg': asset('public/icons/favicon.svg'), '/apple-touch-icon.png': asset('public/icons/apple-touch-icon.png'),
   '/share.jpg': asset('public/share.jpg'),   // the picture shown when the link is shared
