@@ -246,7 +246,7 @@ const text = (v, max, what) => {
 
 /* ---------------- the site's own files, compressed once ---------------- */
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
-  '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.png': 'image/png', '.webp': 'image/webp' };
+  '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.png': 'image/png', '.webp': 'image/webp', '.jpg': 'image/jpeg' };
 const asset = f => {
   const raw = fs.readFileSync(path.join(ROOT, f)), squeeze = /\.(html|js|css|svg|ico)$/.test(f);   // pictures are already compressed
   return { raw, gz: squeeze ? zlib.gzipSync(raw) : null, tag: '"' + crypto.createHash('sha256').update(raw).digest('base64url').slice(0, 20) + '"', type: TYPES[path.extname(f)] };
@@ -256,6 +256,7 @@ const ASSETS = {
   '/community.js': asset('public/community.js'), '/community.css': asset('public/community.css'),
   '/admin': asset('admin/admin.html'), '/admin/admin.js': asset('admin/admin.js'), '/admin/admin.css': asset('admin/admin.css'), '/admin/sw.js': asset('admin/sw.js'),
   '/favicon.ico': asset('public/icons/favicon.ico'), '/favicon.svg': asset('public/icons/favicon.svg'), '/apple-touch-icon.png': asset('public/icons/apple-touch-icon.png'),
+  '/share.jpg': asset('public/share.jpg'),   // the picture shown when the link is shared
 };
 for (const f of fs.readdirSync(path.join(ROOT, 'public/thumbs'))) if (f.endsWith('.webp')) ASSETS['/thumbs/' + f] = asset('public/thumbs/' + f);
 const ADMIN_CSP = "default-src 'none'; script-src 'self'; style-src 'self' https://cdn.jsdelivr.net; font-src https://cdn.jsdelivr.net; img-src 'self'; connect-src 'self'; frame-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'";

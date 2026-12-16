@@ -171,3 +171,12 @@ test('a new upload sends an encrypted, signed notification to each browser that 
   assert.equal((await (await call('GET', '/api/admin/push', null, c)).json()).count, 0);
   svc.close();
 });
+
+test('a shared link gets a picture and a description', async () => {
+  const r = await call('GET', '/share.jpg'); assert.equal(r.status, 200); assert.equal(r.headers.get('content-type'), 'image/jpeg');
+  const html = await (await call('GET', '/')).text();
+  assert.match(html, /<meta property="og:image" content="https:\/\/[^"]+\/share\.jpg">/);
+  assert.match(html, /<meta name="twitter:card" content="summary_large_image">/);
+  const d = /<meta property="og:description" content="([^"]+)">/.exec(html)[1];
+  assert.doesNotMatch(d, /christmas|festive|seasonal/i);
+});
