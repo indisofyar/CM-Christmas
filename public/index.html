@@ -1981,7 +1981,7 @@ void main() {
 precision highp float;
 in vec2 vUv; in float vR2;
 uniform vec4 uRect; uniform sampler2D uPic, uLbl;
-uniform vec3 uBg; uniform float uAsp, uVeil, uZoom, uAlpha, uRing, uShade;
+uniform vec3 uBg; uniform float uAsp, uVeil, uZoom, uAlpha, uRing, uShade, uHov;
 out vec4 o;
 float rbox(vec2 p, vec2 b, float r) { vec2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
 void main() {
@@ -2000,7 +2000,8 @@ void main() {
   vec4 l = texture(uLbl, vUv);
   col = col * (1.0 - l.a) + l.rgb;
   col = mix(col, vec3(1.0), uRing * (1.0 - smoothstep(-aa, aa, abs(d + 1.5) - 1.5)));
-  col *= 1.0 - min(0.85, vR2 * uShade);
+  col *= 1.0 - min(0.85, vR2 * uShade) * (1.0 - uHov);   // the tile you're over lights up fully, even out at the edges
+  col *= 1.0 + 0.06 * uHov;
   float k = m * uAlpha;
   o = vec4(col * k, k);
 }`));
@@ -2015,7 +2016,7 @@ void main() {
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(ix), gl.STATIC_DRAW);
   const loc = gl.getAttribLocation(prog, 'a'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
   gl.useProgram(prog);
-  for (const n of ['uRect', 'uView', 'uLens', 'uPic', 'uLbl', 'uBg', 'uAsp', 'uVeil', 'uZoom', 'uAlpha', 'uRing', 'uShade']) mgl.u[n] = gl.getUniformLocation(prog, n);
+  for (const n of ['uRect', 'uView', 'uLens', 'uPic', 'uLbl', 'uBg', 'uAsp', 'uVeil', 'uZoom', 'uAlpha', 'uRing', 'uShade', 'uHov']) mgl.u[n] = gl.getUniformLocation(prog, n);
   gl.uniform1i(mgl.u.uPic, 0); gl.uniform1i(mgl.u.uLbl, 1);
   gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
   Object.assign(mgl, { gl, prog, n: ix.length, canvas: c, on: true });
@@ -2106,7 +2107,7 @@ function mglDraw(dt) {
   const ring = focus && focus.matches(':focus-visible') ? focus : null;
   const ease = s => 1 - Math.pow(1 - Math.max(0, Math.min(1, s)), 3);
   const calmNow = calm.matches;
-  for (const tl of menu.pool) {
+  for (const tl of [...menu.pool].sort((a, b) => a.hov - b.hov)) {   // the tile you're over is drawn last, on top
     const w = tl.wpx;
     const hot = tl === over || (ring && tl.el === ring);
     tl.hov += ((hot ? 1 : 0) - tl.hov) * Math.min(1, dt * 9);
@@ -2118,7 +2119,9 @@ function mglDraw(dt) {
     }
     const d = calmNow ? 0 : tl.d || 0, a = calmNow ? 1 : Math.max(0, Math.min(1, (t - d) / 0.5)), z = calmNow ? 1 : 1.06 - 0.06 * ease((t - d) / 0.9);
     if (a <= 0) continue;
-    gl.uniform4f(u.uRect, tl.x, tl.y, w, th);
+    const lift = 0.035 * tl.hov;   // and comes up a little toward you
+    gl.uniform4f(u.uRect, tl.x - w * lift / 2, tl.y - th * lift / 2, w * (1 + lift), th * (1 + lift));
+    gl.uniform1f(u.uHov, tl.hov);
     gl.uniform3f(u.uBg, tl.bg[0], tl.bg[1], tl.bg[2]);
     gl.uniform1f(u.uAsp, tl.pic ? tl.asp : 0);
     gl.uniform1f(u.uVeil, tl.myo || tl.blank ? 0 : (touch ? 0.35 : 0.62) * (1 - tl.hov));
