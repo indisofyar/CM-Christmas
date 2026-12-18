@@ -30,6 +30,8 @@ header h1 { margin-right: auto; } header a { color: inherit; }
 .pic { display: grid; place-items: center; aspect-ratio: 16 / 10; margin-bottom: 10px; border-radius: 10px; overflow: hidden; background: #e3e2d8; color: var(--soft); }
 .pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
 #list .card:hover .pic { filter: brightness(1.05); }
+.order { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin: 0 0 14px; color: var(--soft); }
+.order p { margin: 0; max-width: 70ch; flex: 1 1 320px; }
 .moves { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
 .moves small { margin-right: auto; }
 .moves .move { padding: 2px 12px; }

@@ -66,6 +66,27 @@ const lastPos = list => Math.max(-1, ...list.map(l => l.pos ?? -1));
     save(next);
   }
 }
+// The set always opens on the glass look in the snow and ends on the reindeer. Everything between is shuffled whenever
+// a look goes live (and with Shuffle at /admin); it can still be moved by hand at /admin afterwards.
+const FIRST = 'black', LAST = 'reindeer';
+function pinned(list) {   // the live looks in order, with the first and last held in place
+  const first = list.find(l => l.builtin === FIRST), last = list.find(l => l.builtin === LAST);
+  return [first, ...list.filter(l => l !== first && l !== last), last].filter(Boolean);
+}
+function withOrder(ordered) {   // the whole list, with each live look's place taken from `ordered`
+  const pos = new Map(pinned(ordered).map((l, i) => [l.id, i]));
+  return looks.map(l => pos.has(l.id) ? { ...l, pos: pos.get(l.id) } : l);
+}
+function shuffle(list = looks) {
+  const live = list.filter(l => l.status === 'live');
+  for (let i = live.length - 1; i > 0; i--) { const j = crypto.randomInt(i + 1); [live[i], live[j]] = [live[j], live[i]]; }
+  looks = list; return withOrder(live);
+}
+{   // a set that doesn't open and close as it should yet (as before shuffling came in) is shuffled once
+  const live = looks.filter(l => l.status === 'live').sort(byOrder);
+  const has = k => live.some(l => l.builtin === k);
+  if ((has(FIRST) && live[0].builtin !== FIRST) || (has(LAST) && live.at(-1).builtin !== LAST)) save(shuffle());
+}
 const pics = l => l.builtin ? { thumb: `/thumbs/${l.builtin}.webp`, thumbPortrait: `/thumbs/${l.builtin}-portrait.webp` } : { thumb: l.thumb ? '/t/' + l.id : '' };
 
 /* ---------------- Chrome notifications for the admin when a new look is uploaded (Web Push, RFC 8291 and 8292) ---------------- */
@@ -442,10 +463,12 @@ async function route(req, res) {
     const { ids } = await body(req, 50_000);
     if (!Array.isArray(ids) || ids.some(id => typeof id !== 'string')) throw new Oops(400, 'Send the looks in order.');
     const live = looks.filter(l => l.status === 'live'), rank = new Map(ids.map((id, i) => [id, i]));
-    const ordered = [...live].sort((a, b) => (rank.get(a.id) ?? Infinity) - (rank.get(b.id) ?? Infinity) || byOrder(a, b));
-    const pos = new Map(ordered.map((l, i) => [l.id, i]));
-    save(looks.map(l => pos.has(l.id) ? { ...l, pos: pos.get(l.id) } : l));
+    save(withOrder([...live].sort((a, b) => (rank.get(a.id) ?? Infinity) - (rank.get(b.id) ?? Infinity) || byOrder(a, b))));
     return json(res, 200, { ok: true });
+  }
+  if (req.method === 'POST' && p === '/api/admin/shuffle') {   // a fresh order for everything between the first and last
+    if (!isAdmin(req)) throw new Oops(401, 'Sign in first.');
+    save(shuffle()); return json(res, 200, { ok: true });
   }
   if ((m = /^\/api\/admin\/looks\/([\w-]{12})$/.exec(p))) {
     if (!isAdmin(req)) throw new Oops(401, 'Sign in first.');
@@ -474,7 +497,8 @@ async function route(req, res) {
       if ('html' in b) {   // a corrected file for the same look: written aside, then swapped in
         fs.writeFileSync(file(m[1], '.html.tmp'), b.html); fs.renameSync(file(m[1], '.html.tmp'), file(m[1], '.html'));
       }
-      save(looks.map(l => l.id === m[1] ? { ...l, ...set } : l));
+      const next = looks.map(l => l.id === m[1] ? { ...l, ...set } : l);
+      save(set.status === 'live' && l.status !== 'live' ? shuffle(next) : next);   // a look going live reshuffles the set
       return json(res, 200, { ok: true });
     }
   }

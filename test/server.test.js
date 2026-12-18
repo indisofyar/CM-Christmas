@@ -35,19 +35,20 @@ test('an upload stays private until it is approved, and can be taken down', asyn
   assert.equal((await call('PATCH', '/api/admin/looks/' + l.id, { status: 'live' }, c)).status, 200);
   await stop(); await start();   // survives a restart
   const after = (await (await call('GET', '/api/variants')).json()).looks;
-  assert.equal(after.at(-1).title, 'Pudding'); assert.equal(after.filter(l => l.builtin).length, 15);   // approved looks go on the end
+  assert.ok(after.some(l => l.title === 'Pudding')); assert.equal(after.filter(l => l.builtin).length, 15);   // approved looks join the shuffled set
+  assert.equal(after[0].builtin, 'black'); assert.equal(after.at(-1).builtin, 'reindeer');
   const page = await call('GET', '/v/' + l.id), csp = page.headers.get('content-security-policy');
   assert.match(csp, /sandbox allow-scripts$/); assert.doesNotMatch(csp, /allow-same-origin|evil/);
   const served = await page.text();   // the look as uploaded, with the site's helper script added straight after the doctype
   assert.ok(served.startsWith('<!doctype html><script>')); assert.ok(served.endsWith(look.html.slice('<!doctype html>'.length)));
-  assert.equal(after.at(-1).ends, false);   // doesn't move on by itself
+  assert.equal(after.find(l => l.title === 'Pudding').ends, false);   // doesn't move on by itself
   // an admin can swap in a corrected file; the look keeps its name, credit and place
   const fixed = '<!doctype html><html><head></head><body><script>onclick = () => CriticalMischief.next()</script></body></html>';
   assert.equal((await call('PATCH', '/api/admin/looks/' + l.id, { html: fixed })).status, 401);
   assert.equal((await call('PATCH', '/api/admin/looks/' + l.id, { html: 'hello' }, c)).status, 400);
   assert.equal((await call('PATCH', '/api/admin/looks/' + l.id, { html: fixed }, c)).status, 200);
   assert.match(await (await call('GET', '/v/' + l.id)).text(), /^<!doctype html><html><head><script>.*CriticalMischief\.next\(\)<\/script><\/body><\/html>$/s);
-  const now = (await (await call('GET', '/api/variants')).json()).looks.at(-1);
+  const now = (await (await call('GET', '/api/variants')).json()).looks.find(x => x.id === l.id);
   assert.equal(now.title, 'Pudding'); assert.equal(now.ends, true);
   const builtin = (await (await call('GET', '/api/admin/looks', null, c)).json()).looks.find(x => x.builtin);
   assert.equal((await call('PATCH', '/api/admin/looks/' + builtin.id, { html: fixed }, c)).status, 400);   // built-in looks have no file
@@ -75,19 +76,31 @@ test('the built-in looks are on the server: they can be renamed, moved and taken
   const set = (await call('POST', '/api/admin/login', { password: 'correct horse' })).headers.get('set-cookie'), c = { cookie: set.split(';')[0] };
   const list = async () => (await (await call('GET', '/api/variants')).json());
   const { looks } = await list();
-  assert.deepEqual(looks.slice(0, 3).map(l => [l.builtin, l.title]), [['black', 'Glass'], ['fur', 'Snowball'], ['fir', 'Fir tree']]);
+  // the set opens on Glass and ends on the reindeer, with the rest shuffled between
+  assert.deepEqual([looks[0].builtin, looks[0].title, looks.at(-1).builtin], ['black', 'Glass', 'reindeer']);
   assert.equal((await call('GET', looks[0].thumb)).headers.get('content-type'), 'image/webp');
-  const glass = looks[0], tree = looks[2];
+  const glass = looks[0], tree = looks.find(l => l.builtin === 'fir'), fur = looks.find(l => l.builtin === 'fur');
   assert.equal((await call('DELETE', '/api/admin/looks/' + glass.id, null, c)).status, 400);
   assert.equal((await call('PATCH', '/api/admin/looks/' + glass.id, { title: 'Orange glass', author: '' }, c)).status, 200);
+  // moving a look puts it there, but never ahead of Glass
   assert.equal((await call('PUT', '/api/admin/order', { ids: [tree.id, glass.id] }, c)).status, 200);
-  assert.equal((await call('PATCH', '/api/admin/looks/' + looks[1].id, { status: 'rejected' }, c)).status, 200);
+  assert.equal((await call('PATCH', '/api/admin/looks/' + fur.id, { status: 'rejected' }, c)).status, 200);
   await stop(); await start();   // survives a restart, and isn't added a second time
   let now = await list();
-  assert.deepEqual(now.looks.slice(0, 2).map(l => l.title), ['Fir tree', 'Orange glass']);
+  assert.deepEqual(now.looks.slice(0, 2).map(l => l.title), ['Orange glass', 'Fir tree']);
+  assert.equal(now.looks.at(-1).builtin, 'reindeer');
   assert.deepEqual(now.off, ['fur']); assert.equal(now.looks.filter(l => l.builtin).length, 14);
-  assert.equal((await call('PATCH', '/api/admin/looks/' + looks[1].id, { status: 'live' }, c)).status, 200);
-  now = await list(); assert.equal(now.looks.at(-1).builtin, 'fur'); assert.deepEqual(now.off, []);
+  // a look going live reshuffles the set; Shuffle does too; Glass and the reindeer stay first and last
+  assert.equal((await call('PATCH', '/api/admin/looks/' + fur.id, { status: 'live' }, c)).status, 200);
+  now = await list(); assert.deepEqual(now.off, []); assert.ok(now.looks.some(l => l.builtin === 'fur'));
+  const orders = new Set();
+  for (let i = 0; i < 6; i++) {
+    assert.equal((await call('POST', '/api/admin/shuffle', null, c)).status, 200);
+    now = await list(); assert.equal(now.looks[0].builtin, 'black'); assert.equal(now.looks.at(-1).builtin, 'reindeer');
+    orders.add(now.looks.map(l => l.id).join());
+  }
+  assert.ok(orders.size > 1);
+  assert.equal((await call('POST', '/api/admin/shuffle')).status, 401);
 });
 test('built-in looks under an old default name get the new one', async () => {
   await stop();

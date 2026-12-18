@@ -49,6 +49,7 @@ the list on its next start. `/?look=fir` opens the site on a given look.
   without one get the site's own routine: a wait, a wander over the logo and a click.
 - The starter (`public/starter.html`) asks for no buttons or text of the look's own, and for a click on the logo to move on.
 - To fix an upload, open it at `/admin` and use Replace file. Its name, credit, picture and place stay the same.
+- The set always opens on Glass and ends on the reindeer. Everything between is shuffled each time a look goes live, or with Shuffle now at `/admin`; looks can still be moved by hand there. A returning visitor sees the looks added since their last visit first, after Glass.
 - A corrected file can also ship with the site: put it in `fixes/<id>.html`. On the next start it replaces that look's file once, as Replace file would; a later Replace file at `/admin` is kept until the fix itself changes.
 - Limits: 6 MB a file, 10 uploads an hour per visitor, 100 waiting for approval at once.
 

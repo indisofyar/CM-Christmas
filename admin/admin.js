@@ -34,13 +34,20 @@ function draw() {
   if (tab === 'live') list.sort((a, b) => (a.pos ?? Infinity) - (b.pos ?? Infinity));
   const pic = l => l.builtin ? l.thumb : l.thumb ? '/admin/thumb/' + l.id : '';
   const about = l => l.builtin ? 'Built into the site' + (l.author ? `, by ${l.author}` : '') : `By ${l.author}, ${day(l.sent)}`;
-  const mover = (i, d, label) => el('button', { type: 'button', className: 'move', textContent: d < 0 ? '←' : '→', title: label, ariaLabel: label, disabled: !list[i + d], onclick: () => move(list, i, d) });
+  // Glass opens the set and Reindeer ends it: they stay put, and nothing moves past them
+  const fixed = l => l && (l.builtin === 'black' || l.builtin === 'reindeer');
+  const mover = (i, d, label) => el('button', { type: 'button', className: 'move', textContent: d < 0 ? '←' : '→', title: label, ariaLabel: label, disabled: !list[i + d] || fixed(list[i]) || fixed(list[i + d]), onclick: () => move(list, i, d) });
+  $('order').hidden = tab !== 'live';
   $('list').replaceChildren(...(list.length ? list.map((l, i) => el('li', {}, el('button', { type: 'button', className: 'card', onclick: () => show(l) },
     el('span', { className: 'pic' }, pic(l) ? el('img', { src: pic(l), alt: '', loading: 'lazy' }) : 'No picture'),
     el('b', { textContent: l.title }), el('small', { textContent: about(l) })),
     ...(tab === 'live' ? [el('span', { className: 'moves' }, el('small', { textContent: `${i + 1} of ${list.length}` }), mover(i, -1, 'Move earlier'), mover(i, 1, 'Move later'))] : [])))
     : [el('li', { className: 'empty', textContent: TABS.find(t => t[0] === tab)[2] })]));
 }
+$('shuffle').onclick = async () => {
+  $('shuffle').disabled = true;
+  try { await api('POST', '/api/admin/shuffle'); await load(); } catch (err) { $('err').textContent = err.message; } finally { $('shuffle').disabled = false; }
+};
 async function move(list, i, d) {
   const ids = list.map(l => l.id); [ids[i], ids[i + d]] = [ids[i + d], ids[i]];
   try { await api('PUT', '/api/admin/order', { ids }); await load(); } catch (err) { $('err').textContent = err.message; }

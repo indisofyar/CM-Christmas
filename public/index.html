@@ -4979,14 +4979,13 @@ function arrange() {
   if (typeof navSync === 'function') navSync();
 }
 window.CriticalMischief.catalog = fetch('/api/variants').then(r => r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status)));
-// the set is shuffled on each visit: it always opens on the glass look in the snow and ends on the reindeer, with
-// everything else (new uploads included) in a fresh order between. The menu follows the same order.
-// Looks that are new since this browser's last visit come straight after the glass look.
-function shuffleSet(list, fresh = []) {
+// the order comes from the server, the same as at /admin: the glass look in the snow first, the reindeer last, and
+// the rest shuffled each time a look goes live. Looks that are new since this browser's last visit move up to come
+// straight after the glass look. The menu follows the same order.
+function freshFirst(list, fresh) {
   const first = list.find(c => c.builtin === 'black'), last = list.find(c => c.builtin === 'reindeer');
-  const mid = list.filter(c => c !== first && c !== last && !fresh.includes(c));
-  for (let i = mid.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [mid[i], mid[j]] = [mid[j], mid[i]]; }
-  list.splice(0, list.length, ...[first, ...fresh.filter(c => c !== first && c !== last), ...mid, last].filter(Boolean));
+  const up = fresh.filter(c => c !== first && c !== last);
+  list.splice(0, list.length, ...[first, ...up, ...list.filter(c => c !== first && !up.includes(c))].filter(Boolean));
 }
 // which looks this browser has seen, kept in the browser itself (no account, nothing sent anywhere). The first visit
 // just notes them all; later visits find the ones added since
@@ -4996,7 +4995,7 @@ function freshLooks(list) {
   try { localStorage.setItem('cm-seen', JSON.stringify([...new Set([...(Array.isArray(seen) ? seen : []), ...list.map(c => c.id)])])); } catch (e) {}
   return fresh;
 }
-window.CriticalMischief.catalog.then(c => { const fresh = freshLooks(c.looks); shuffleSet(c.looks, fresh); CATALOG = c; arrange(); newsShow(fresh); }, err => console.error('Could not load the list of looks', err));
+window.CriticalMischief.catalog.then(c => { const fresh = freshLooks(c.looks); freshFirst(c.looks, fresh); CATALOG = c; arrange(); newsShow(fresh); }, err => console.error('Could not load the list of looks', err));
 
 applyLook(0);
 
