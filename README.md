@@ -37,7 +37,7 @@ the list on its next start. `/?look=fir` opens the site on a given look.
 - It can load libraries from jsDelivr, cdnjs, unpkg and Google Fonts. Everything else is blocked (`CDNS` in `server.js`).
 - A look can use the webcam with `navigator.mediaDevices.getUserMedia()` as usual, video only. Browsers never give the
   camera to a sandboxed frame, so the site asks for it on the look's behalf and passes the picture in
-  (`public/camera.js`). Visitors are asked once for the whole site; the camera stops when the look moves on.
+  (`public/camera.js`). Visitors are asked once for the whole site; the camera stops when the look moves on, and is never used in the screensaver.
 - The menu picture is taken from the preview when the visitor submits.
 - So uploads fit in with the built-in looks, the server adds a small script to each page as it serves it (`bridge` in
   `server.js`). It tells the site whether the look is dark or light, so the menu, Screensaver, Make your own and the credit

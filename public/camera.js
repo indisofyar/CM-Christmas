@@ -36,7 +36,7 @@ export function cameraShim() {
 }
 
 // Runs in the site (and the admin page): answers camera requests from the frames that `allowed` accepts. The camera
-// stops when the look stops it, or as soon as its frame is gone.
+// stops when the look stops it, as soon as its frame is gone, or once `allowed` stops accepting it.
 export function relayCameras(allowed) {
   addEventListener('message', async e => {
     const d = e.data, port = e.ports && e.ports[0];
@@ -61,6 +61,7 @@ export function relayCameras(allowed) {
     const tick = async () => {
       if (done) return;
       if (!el.isConnected || el.contentWindow !== e.source) return stop();   // the look has gone
+      if (!allowed(el)) { try { port.postMessage({ ended: true }); } catch {} return stop(); }   // no longer allowed (the screensaver started): off
       if (ready && cam.readyState >= 2) {
         ready = false;
         try { const frame = await createImageBitmap(cam, { resizeWidth: w, resizeHeight: h }); if (done) frame.close(); else port.postMessage({ frame }, [frame]); }

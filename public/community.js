@@ -9,7 +9,8 @@ const config = fetch('/api/config').then(r => r.json());
 // themselves by calling CriticalMischief.next() (the server adds it to each page); any look can also be left with the
 // menu or the arrow keys. (There's no Next look button: it sat over the looks' own pictures.)
 let frame = null;
-relayCameras(el => el === frame || el === preview);   // the look on screen, or the upload preview, may use the camera
+// the look on screen, or the upload preview, may use the camera; never in the screensaver, with nobody there to ask
+relayCameras(el => (el === frame && !document.body.classList.contains('ss')) || el === preview);
 function showFrame(v) {
   // from one upload straight to another: the old one stays up until the new one has loaded, so nothing shows between
   const old = frame;
