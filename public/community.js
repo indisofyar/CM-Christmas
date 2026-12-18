@@ -11,18 +11,23 @@ const config = fetch('/api/config').then(r => r.json());
 let frame = null;
 relayCameras(el => el === frame || el === preview);   // the look on screen, or the upload preview, may use the camera
 function showFrame(v) {
-  hideFrame();
+  // from one upload straight to another: the old one stays up until the new one has loaded, so nothing shows between
+  const old = frame;
   const f = frame = document.createElement('iframe');
   f.id = 'lookFrame'; f.title = v.title;
   f.setAttribute('sandbox', 'allow-scripts');   // no same-origin: it can't touch this page, its cookies or the admin
   f.src = '/v/' + v.id;
   f.ready = new Promise(r => f.addEventListener('load', r, { once: true }));
-  f.addEventListener('load', () => { if (frame !== f) return; f.classList.add('in'); setTimeout(() => { if (frame === f) CM.covered = true; }, 400);
+  if (old) { old.style.zIndex = 9; f.ready.then(() => setTimeout(() => old.remove(), 700)); }
+  f.addEventListener('load', () => { if (frame !== f) return; setTimeout(() => { if (frame !== f) return;   // a moment for its first picture
+      f.classList.add('in'); setTimeout(() => { if (frame === f) CM.covered = true; }, 400); }, 250);
     if (!document.activeElement || document.activeElement === document.body) f.focus({ preventScroll: true });   // its own keys work straight away
   });
   document.body.append(f);
   document.body.classList.add('community');
 }
+// the site leaves a look before it enters the next: if the next is an upload too, showFrame takes over the old one
+function leave() { const f = frame; queueMicrotask(() => { if (frame === f) hideFrame(); }); }
 function hideFrame() {
   if (!frame) return;
   const f = frame; frame = null;
@@ -54,8 +59,8 @@ CM.ssStop = () => { if (frame) { frame.playing = false; frame.contentWindow?.pos
 CM.catalog.then(({ looks }) => {
   for (const v of looks) if (!v.builtin) CM.register({
     name: 'community-' + v.id, title: v.title, credit: 'By ' + v.author, thumb: v.thumb,
-    material: CM.ctx.materials.glass,
-    enter: () => showFrame(v), exit: hideFrame,
+    overlay: true,   // it covers the scene: the site's own logo underneath stays as the last look left it
+    enter: () => showFrame(v), exit: leave,
   });
 }).catch(err => console.error('Could not load the uploaded looks', err));
 

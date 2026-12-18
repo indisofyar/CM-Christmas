@@ -902,8 +902,18 @@ backdropU.uA.value.copy(bgA); backdropU.uB.value.copy(bgB);
 function applyLook(i) {
   const prevPlugin = LOOKS[lookIdx] && LOOKS[lookIdx].plugin;
   if (prevPlugin && prevPlugin.exit) try { prevPlugin.exit(PLUGIN_CTX); } catch (err) { console.error(err); }
-  lookIdx = i;
+  const was = LOOKS[lookIdx]; lookIdx = i;
   const L = LOOKS[i], isFur = L.kind === 'fur';
+  if (L.overlay) {
+    // an uploaded look covers the whole scene once its page has loaded. Until then the scene underneath stays just as
+    // it was (never another look's logo flashing up in between), and its colours carry on
+    const under = was && (was.overlay ? was.under : was);
+    if (under) { L.under = under; for (const k of ['bg', 'shadow', 'shadowCol', 'env', 'bloom']) L[k] = under[k]; }
+    { const cr = document.getElementById('credit'); if (cr) cr.textContent = L.credit || ''; }
+    if (typeof navSync === 'function') navSync();
+    if (L.plugin && L.plugin.enter) try { L.plugin.enter(PLUGIN_CTX); } catch (err) { console.error(err); }
+    return;
+  }
   if (isFur) {
     for (const [k, v] of Object.entries({ ...FUR_DEFAULTS, ...L.u })) {
       const u = furU[k]; if (u.value && u.value.isColor) u.value.set(v); else u.value = v;
@@ -4917,7 +4927,7 @@ window.CriticalMischief = {
     const entry = {
       name: look.name, plugin: look,
       kind: look.fur ? 'fur' : 'solid', u: look.fur ? { ...furBase, ...look.fur } : undefined,
-      mat: look.material || blackMat,
+      mat: look.material || blackMat, overlay: !!look.overlay,
       bg: look.background || ['#f8faf3', '#e7e9e0'], ink: look.ink || '#111',
       shadow: look.shadow ?? 0.15, bloom: look.bloom || 0, credit: look.credit || '', title: look.title || '', thumb: look.thumb || '',
     };
@@ -4969,7 +4979,15 @@ function arrange() {
   if (typeof navSync === 'function') navSync();
 }
 window.CriticalMischief.catalog = fetch('/api/variants').then(r => r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status)));
-window.CriticalMischief.catalog.then(c => { CATALOG = c; arrange(); }, err => console.error('Could not load the list of looks', err));
+// the set is shuffled on each visit: it always opens on the glass look in the snow and ends on the reindeer, with
+// everything else (new uploads included) in a fresh order between. The menu follows the same order.
+function shuffleSet(list) {
+  const first = list.find(c => c.builtin === 'black'), last = list.find(c => c.builtin === 'reindeer');
+  const mid = list.filter(c => c !== first && c !== last);
+  for (let i = mid.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [mid[i], mid[j]] = [mid[j], mid[i]]; }
+  list.splice(0, list.length, ...[first, ...mid, last].filter(Boolean));
+}
+window.CriticalMischief.catalog.then(c => { shuffleSet(c.looks); CATALOG = c; arrange(); }, err => console.error('Could not load the list of looks', err));
 
 applyLook(0);
 
