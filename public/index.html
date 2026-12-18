@@ -4981,15 +4981,67 @@ function arrange() {
 window.CriticalMischief.catalog = fetch('/api/variants').then(r => r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status)));
 // the set is shuffled on each visit: it always opens on the glass look in the snow and ends on the reindeer, with
 // everything else (new uploads included) in a fresh order between. The menu follows the same order.
-function shuffleSet(list) {
+// Looks that are new since this browser's last visit come straight after the glass look.
+function shuffleSet(list, fresh = []) {
   const first = list.find(c => c.builtin === 'black'), last = list.find(c => c.builtin === 'reindeer');
-  const mid = list.filter(c => c !== first && c !== last);
+  const mid = list.filter(c => c !== first && c !== last && !fresh.includes(c));
   for (let i = mid.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [mid[i], mid[j]] = [mid[j], mid[i]]; }
-  list.splice(0, list.length, ...[first, ...mid, last].filter(Boolean));
+  list.splice(0, list.length, ...[first, ...fresh.filter(c => c !== first && c !== last), ...mid, last].filter(Boolean));
 }
-window.CriticalMischief.catalog.then(c => { shuffleSet(c.looks); CATALOG = c; arrange(); }, err => console.error('Could not load the list of looks', err));
+// which looks this browser has seen, kept in the browser itself (no account, nothing sent anywhere). The first visit
+// just notes them all; later visits find the ones added since
+function freshLooks(list) {
+  let seen = null; try { seen = JSON.parse(localStorage.getItem('cm-seen')); } catch (e) {}
+  const fresh = Array.isArray(seen) ? list.filter(c => !seen.includes(c.id)) : [];
+  try { localStorage.setItem('cm-seen', JSON.stringify([...new Set([...(Array.isArray(seen) ? seen : []), ...list.map(c => c.id)])])); } catch (e) {}
+  return fresh;
+}
+window.CriticalMischief.catalog.then(c => { const fresh = freshLooks(c.looks); shuffleSet(c.looks, fresh); CATALOG = c; arrange(); newsShow(fresh); }, err => console.error('Could not load the list of looks', err));
 
 applyLook(0);
+
+/* ---------------- what's new: a card listing the looks added since this browser's last visit ---------------- */
+function newsShow(fresh) {
+  if (!fresh.length || wantLook || !NAV_ON) return;
+  const card = document.createElement('div');
+  card.id = 'newsCard'; card.setAttribute('role', 'dialog'); card.setAttribute('aria-label', 'New since your last visit'); card.hidden = true;
+  const n = fresh.length;
+  card.innerHTML = `<button type="button" class="x" aria-label="Close">×</button>
+    <h2>${n === 1 ? 'A new look' : n + ' new looks'} since your last visit</h2>
+    <ul></ul>
+    <button type="button" class="go">${n === 1 ? 'Show me' : 'Show me the new ones'}</button>`;
+  const ul = card.querySelector('ul');
+  const target = c => LOOKS.findIndex(L => L.name === (c.builtin || 'community-' + c.id));
+  for (const c of fresh) {
+    const li = document.createElement('li'), b = document.createElement('button');
+    b.type = 'button';
+    const pic = document.createElement('span'); pic.className = 'pic';
+    if (c.thumb) { const im = new Image(); im.src = c.thumb; im.alt = ''; im.loading = 'lazy'; pic.append(im); }
+    const words = document.createElement('span'); words.className = 'words';
+    const t = document.createElement('strong'); t.textContent = c.title;
+    const a = document.createElement('small'); a.textContent = c.author ? 'By ' + c.author : '';
+    words.append(t, a); b.append(pic, words);
+    b.addEventListener('click', () => go(c));
+    li.append(b); ul.append(li);
+  }
+  const close = () => { card.classList.remove('in'); setTimeout(() => card.remove(), 300); removeEventListener('keydown', esc, true); };
+  const go = c => { close(); const i = target(c); if (i >= 0 && i !== lookIdx) goToLook(i); };
+  const esc = e => { if (e.key === 'Escape' && !card.hidden) { e.stopPropagation(); close(); } };
+  card.querySelector('.x').addEventListener('click', close);
+  card.querySelector('.go').addEventListener('click', () => go(fresh[0]));   // they come one after another from there
+  // the scene listens for clicks, moves and keys everywhere: keep the card's own to itself
+  for (const ev of ['click', 'pointerdown', 'pointermove', 'pointerup', 'touchmove', 'wheel']) card.addEventListener(ev, e => e.stopPropagation());
+  document.body.append(card);
+  addEventListener('keydown', esc, true);
+  document.getElementById('myoBtn')?.addEventListener('click', close, { once: true });   // the two would sit on top of each other
+  // once the opening look has settled, and not over the menu, the screensaver or the Make your own panel
+  const show = () => {
+    const panel = document.getElementById('myoPanel');
+    if (menu.open || SS.on || (panel && !panel.hidden)) return setTimeout(show, 1000);
+    card.hidden = false; requestAnimationFrame(() => requestAnimationFrame(() => card.classList.add('in')));
+  };
+  setTimeout(show, 1800);
+}
 
 /* ---------------- loop ---------------- */
 /* ---------------- screensaver: the site plays itself. A pretend cursor plays with each look (throws snowballs, plugs the
@@ -5698,6 +5750,26 @@ CM.register({
   #myoPanel li a.alt { display: inline; padding: 0; background: none; color: #555; font: inherit; font-size: 12.5px; text-decoration: underline; white-space: normal; }
   #myoPanel .mail { color: #555; font-size: 12.5px; user-select: all; }
   #myoCode { width: 100%; height: 120px; margin-top: 10px; font: 11px/1.4 ui-monospace, Menlo, monospace; border: 1px solid rgba(0,0,0,.15); border-radius: 10px; padding: 8px; resize: none; }
+  #newsCard { position: fixed; left: 50%; bottom: 74px; z-index: 21; width: min(340px, calc(100vw - 44px)); padding: 20px 20px 18px; border-radius: 18px; background: rgba(255,255,255,.96); box-sizing: border-box; color: #151515; font: 14px/1.4 "Helvetica Neue", Helvetica, Arial, sans-serif; box-shadow: 0 20px 60px rgba(0,0,0,.18); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); opacity: 0; transform: translate(-50%, 12px); transition: opacity .3s ease, transform .3s ease; touch-action: auto; }
+  #newsCard.in { opacity: 1; transform: translate(-50%, 0); }
+  @media (min-width: 760px) {   /* on a wide screen it sits in the corner, clear of the logo */
+    #newsCard { left: auto; right: 22px; bottom: 22px; transform: translateY(12px); }
+    #newsCard.in { transform: none; }
+  }
+  #newsCard h2 { margin: 0 28px 10px 0; font-size: 17px; line-height: 1.25; letter-spacing: -.02em; }
+  #newsCard ul { margin: 0 0 14px; padding: 0; list-style: none; max-height: min(260px, calc(100dvh - 260px)); overflow-y: auto; }
+  #newsCard li { border-top: 1px solid rgba(0,0,0,.07); }
+  #newsCard li button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 8px 0; border: 0; background: none; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+  #newsCard li button:hover strong { text-decoration: underline; }
+  #newsCard .pic { flex: none; width: 52px; height: 52px; border-radius: 10px; overflow: hidden; background: #e7e9e0; }
+  #newsCard .pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  #newsCard .words { display: grid; gap: 2px; min-width: 0; }
+  #newsCard strong { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #newsCard small { color: #666; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #newsCard .go { width: 100%; font: 600 13px/1 "Helvetica Neue", Helvetica, Arial, sans-serif; padding: 12px 14px; border-radius: 999px; border: 0; background: #151515; color: #fff; cursor: pointer; }
+  #newsCard .go:focus-visible, #newsCard li button:focus-visible, #newsCard .x:focus-visible { outline: 2px solid #df552c; outline-offset: 2px; }
+  #newsCard .x { position: absolute; top: 10px; right: 12px; border: 0; background: none; font-size: 22px; color: #888; cursor: pointer; }
+  body.menu-open #newsCard, body.ss #newsCard { opacity: 0 !important; pointer-events: none !important; }
   #myoClose { position: absolute; top: 10px; right: 12px; border: 0; background: none; font-size: 22px; color: #888; cursor: pointer; }
 </style>
 <link rel="stylesheet" href="/community.css">
